@@ -4,6 +4,9 @@ description: Prepare the patched source, continue the build until the time budge
 inputs:
   stage:
     required: true
+  audit:
+    description: Stop after patching and list the Google addresses left in the source
+    default: 'false'
 outputs:
   finished:
     value: ${{ steps.build.outputs.finished }}
@@ -69,7 +72,33 @@ runs:
           || { tail -60 patches.log; exit 1; }
         tail -5 patches.log
 
+    - name: List Google addresses left in the source
+      if: inputs.audit == 'true'
+      shell: bash
+      run: |
+        cd "$WORK/chromium/src"
+        HOSTS='[a-z0-9.-]*\.(googleapis\.com|google-analytics\.com|googletagmanager\.com|doubleclick\.net|gstatic\.com|googleusercontent\.com|app-measurement\.com)|(clients[0-9]*|accounts|update|dl|mtalk|www)\.google\.com'
+        git grep -noIE "$HOSTS" -- chrome components content services net google_apis \
+          ':(exclude)*test*' ':(exclude)*.md' ':(exclude)*.json' ':(exclude)*.xtb' ':(exclude)*.grd*' \
+          > "$WORK/google-addresses.txt" || true
+        {
+          echo "## Google addresses left after patching"
+          echo '### By host'; echo '```'
+          awk -F: '{print $NF}' "$WORK/google-addresses.txt" | sort | uniq -c | sort -rn | head -40
+          echo '```'; echo '### By folder'; echo '```'
+          cut -d/ -f1,2 "$WORK/google-addresses.txt" | cut -d: -f1 | sort | uniq -c | sort -rn | head -40
+          echo '```'
+        } | tee -a "$GITHUB_STEP_SUMMARY"
+
+    - name: Upload address list
+      if: inputs.audit == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: google-addresses
+        path: ${{ env.WORK }}/google-addresses.txt
+
     - name: Download optimization profiles
+      if: inputs.audit != 'true'
       shell: bash
       run: |
         cd "$WORK/chromium/src"
@@ -93,6 +122,7 @@ runs:
         path: ${{ env.WORK }}/restore
 
     - name: Configure
+      if: inputs.audit != 'true'
       shell: bash
       run: |
         cd "$WORK/chromium/src"
@@ -118,6 +148,7 @@ runs:
         fi
 
     - name: Compile
+      if: inputs.audit != 'true'
       id: build
       shell: bash
       run: |
