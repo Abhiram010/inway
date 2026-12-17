@@ -1,4 +1,5 @@
 name: Audit Google addresses
+# Lists what is left after patching and blocking.
 
 on:
   workflow_dispatch:

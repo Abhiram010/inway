@@ -72,6 +72,12 @@ runs:
           || { tail -60 patches.log; exit 1; }
         tail -5 patches.log
 
+    - name: Block Google service addresses
+      shell: bash
+      run: |
+        cd "$WORK/chromium/src"
+        bash "$WORK/cromite/build/inway/block-google-services.sh"
+
     - name: List Google addresses left in the source
       if: inputs.audit == 'true'
       shell: bash
@@ -81,6 +87,8 @@ runs:
         git grep -noIE "$HOSTS" -- chrome components content services net google_apis \
           ':(exclude)*test*' ':(exclude)*.md' ':(exclude)*.json' ':(exclude)*.xtb' ':(exclude)*.grd*' \
           > "$WORK/google-addresses.txt" || true
+        # drop addresses already pointed at .invalid
+        HOSTS="$HOSTS" perl -ni -e 'print unless /(?:$ENV{HOSTS})$/ && do { my @f = split /:/, $_, 3; system("grep", "-qF", substr($f[2], 0, -1) . ".invalid", $f[0]) == 0 }' "$WORK/google-addresses.txt"
         {
           echo "## Google addresses left after patching"
           echo '### By host'; echo '```'
