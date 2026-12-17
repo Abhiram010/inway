@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['degoogle/**']
-    paths: ['.github/workflows/build-android.yaml']
+    paths: ['.github/workflows/build-android.yaml', '.github/actions/build-stage/**']
 
 permissions:
   contents: read

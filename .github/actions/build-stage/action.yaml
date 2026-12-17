@@ -135,11 +135,12 @@ runs:
         fi
 
         # drop the settings we override, then add ours
-        ARGS="$(sed -E '/^[[:space:]]*(symbol_level|blink_symbol_level|generate_linker_map|treat_warnings_as_errors)[[:space:]]*=/d' "$WORK/cromite/build/cromite.gn_args")
+        ARGS="$(sed -E '/^[[:space:]]*(symbol_level|blink_symbol_level|generate_linker_map|treat_warnings_as_errors|use_debug_fission)[[:space:]]*=/d' "$WORK/cromite/build/cromite.gn_args")
         target_cpu = \"arm64\"
         symbol_level = 0
         blink_symbol_level = 0
-        treat_warnings_as_errors = false"
+        treat_warnings_as_errors = false
+        use_debug_fission = false"
         if ! gn gen out/arm64 --args="target_os = \"android\"
         $ARGS"; then
           echo "::warning::gn gen failed, retrying without profile guided optimization"
