@@ -173,3 +173,8 @@ if (target_os == "linux") {
   use_sysroot = true
   chrome_pgo_phase = 2 # enable pgo
 }
+
+# inway: remove Google services (not yet verified by a build)
+google_api_key=""
+google_default_client_id=""
+google_default_client_secret=""
