@@ -24,6 +24,7 @@ Nothing here is verified until it runs on a phone.
 | Feature | Status |
 |---|---|
 | Custom DNS (DNS over HTTPS) | Engine |
+| Extensions (experimental, turned on in developer options) | Engine |
 | Bitwarden through Android autofill | Engine |
 | Toolbar at the bottom | Engine |
 | Private tabs, bookmarks, history, downloads, find in page, desktop site | Engine |
@@ -72,3 +73,5 @@ All Big, except picture in picture (Engine).
 | Provider: Anthropic, OpenAI, Mistral, OpenRouter, Ollama, custom | Big |
 | Find with AI, summarize page, only when asked | Big |
 | Key stored on the phone only | Big |
+| Local model on your own computer (Ollama) | Big |
+| Local model running on the phone itself | Big |
