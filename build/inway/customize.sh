@@ -20,3 +20,7 @@ change cc/base/features.cc \
   's/(BASE_FEATURE\(kMoveTopToolbarToBottom,[^;]*?)FEATURE_DISABLED_BY_DEFAULT/${1}FEATURE_ENABLED_BY_DEFAULT/'
 FLAGS=$(git grep -l 'newCachedFlag(MOVE_TOP_TOOLBAR_TO_BOTTOM' -- chrome/browser)
 change "$FLAGS" 's/(newCachedFlag\(MOVE_TOP_TOOLBAR_TO_BOTTOM,\s*)false/${1}true/'
+
+# Private tabs ask for fingerprint or screen lock by default
+change chrome/browser/prefs/incognito_mode_prefs.cc \
+  's/(RegisterBooleanPref\(\s*prefs::kIncognitoReauthenticationForAndroid,\s*)false/${1}true/'
