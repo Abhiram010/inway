@@ -1,0 +1,182 @@
+name: Build Android
+
+# A full build is longer than one 6 hour job, so stages hand out/ to each other.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['degoogle/**']
+    paths: ['.github/workflows/build-android.yaml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stage1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '1'
+
+  stage2:
+    needs: stage1
+    if: needs.stage1.outputs.finished == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '2'
+
+  stage3:
+    needs: stage2
+    if: needs.stage2.outputs.finished == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '3'
+
+  stage4:
+    needs: stage3
+    if: needs.stage3.outputs.finished == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '4'
+
+  stage5:
+    needs: stage4
+    if: needs.stage4.outputs.finished == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '5'
+
+  stage6:
+    needs: stage5
+    if: needs.stage5.outputs.finished == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '6'
+
+  stage7:
+    needs: stage6
+    if: needs.stage6.outputs.finished == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '7'
+
+  stage8:
+    needs: stage7
+    if: needs.stage7.outputs.finished == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '8'
+
+  stage9:
+    needs: stage8
+    if: needs.stage8.outputs.finished == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '9'
+
+  stage10:
+    needs: stage9
+    if: needs.stage9.outputs.finished == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '10'
+
+  stage11:
+    needs: stage10
+    if: needs.stage10.outputs.finished == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '11'
+
+  stage12:
+    needs: stage11
+    if: needs.stage11.outputs.finished == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    outputs:
+      finished: ${{ steps.run.outputs.finished }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        uses: ./.github/actions/build-stage
+        with:
+          stage: '12'

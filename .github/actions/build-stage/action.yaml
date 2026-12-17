@@ -1,0 +1,165 @@
+name: Build stage
+description: Prepare the patched source, continue the build until the time budget ends, save out/
+
+inputs:
+  stage:
+    required: true
+outputs:
+  finished:
+    value: ${{ steps.build.outputs.finished }}
+
+runs:
+  using: composite
+  steps:
+    - name: Free disk space and add swap
+      shell: bash
+      run: |
+        echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+        echo "WORK=$HOME/inway" >> "$GITHUB_ENV"
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /usr/local/.ghcup \
+          /opt/ghc /opt/hostedtoolcache /usr/share/swift /usr/local/share/boost
+        sudo docker system prune -af >/dev/null || true
+        # linking needs more than the runner's 16 GB of memory
+        sudo fallocate -l 12G /swap-inway && sudo chmod 600 /swap-inway \
+          && sudo mkswap /swap-inway && sudo swapon /swap-inway || echo "no extra swap"
+        df -h /; free -h
+
+    - name: Fetch Chromium
+      shell: bash
+      run: |
+        VERSION="$(tr -d '[:space:]' < build/RELEASE)"
+        mkdir -p "$WORK/chromium"
+        cp -r "$GITHUB_WORKSPACE" "$WORK/cromite"
+        cd "$WORK"
+        git clone -q --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git
+        export PATH="$WORK/depot_tools:$PATH"
+        echo "$WORK/depot_tools" >> "$GITHUB_PATH"
+
+        cd chromium
+        cat > .gclient <<GCLIENT
+        solutions = [
+          { "name": "src",
+            "url": "https://chromium.googlesource.com/chromium/src.git",
+            "managed": False,
+            "custom_vars": {
+              "checkout_android_prebuilts_build_tools": True,
+              "checkout_telemetry_dependencies": False,
+            },
+          },
+        ]
+        target_os = ["android"]
+        GCLIENT
+        sed -i 's/^        //' .gclient
+        git clone -q --depth 1 --branch "$VERSION" https://chromium.googlesource.com/chromium/src.git src
+        gclient sync -D --no-history --nohooks
+        cd src
+        ./build/install-build-deps.sh --android --no-prompt
+        gclient runhooks
+
+    - name: Apply patches
+      shell: bash
+      env:
+        # same commit dates in every stage, so nothing derived from them changes
+        GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z'
+      run: |
+        git config --global user.email "build@inway.invalid"
+        git config --global user.name "inway build"
+        cd "$WORK"
+        bash cromite/tools/images/cromite-source/apply-cromite-patches.sh > patches.log 2>&1 \
+          || { tail -60 patches.log; exit 1; }
+        tail -5 patches.log
+
+    - name: Download optimization profiles
+      shell: bash
+      run: |
+        cd "$WORK/chromium/src"
+        for t in android-desktop-arm64 android-arm32; do
+          python3 tools/update_pgo_profiles.py --target=$t update \
+            --gs-url-base=chromium-optimization-profiles/pgo_profiles || echo "no profile for $t"
+        done
+        python3 v8/tools/builtins-pgo/download_profiles.py download \
+          --depot-tools third_party/depot_tools --check-v8-revision || echo "no v8 profile"
+        python3 tools/download_optimization_profile.py \
+          --newest_state=chrome/android/profiles/newest.txt \
+          --local_state=chrome/android/profiles/local.txt \
+          --output_name=chrome/android/profiles/afdo.prof \
+          --gs_url_base=chromeos-prebuilt/afdo-job/llvm || echo "no afdo profile"
+
+    - name: Restore previous progress
+      if: inputs.stage != '1'
+      uses: actions/download-artifact@v4
+      with:
+        name: out-stage
+        path: ${{ env.WORK }}/restore
+
+    - name: Configure
+      shell: bash
+      run: |
+        cd "$WORK/chromium/src"
+        # Sources are re-downloaded each stage: give them one old timestamp so the
+        # restored build output still counts as up to date.
+        find . -path ./out -prune -o -print0 | xargs -0 touch -h -d '2026-01-01T00:00:00Z'
+        if [ -f "$WORK/restore/out.tar.zst" ]; then
+          tar -I zstd -xf "$WORK/restore/out.tar.zst"
+          rm -rf "$WORK/restore"
+        fi
+
+        # drop the settings we override, then add ours
+        ARGS="$(sed -E '/^[[:space:]]*(symbol_level|blink_symbol_level|generate_linker_map|treat_warnings_as_errors)[[:space:]]*=/d' "$WORK/cromite/build/cromite.gn_args")
+        target_cpu = \"arm64\"
+        symbol_level = 0
+        blink_symbol_level = 0
+        treat_warnings_as_errors = false"
+        if ! gn gen out/arm64 --args="target_os = \"android\"
+        $ARGS"; then
+          echo "::warning::gn gen failed, retrying without profile guided optimization"
+          gn gen out/arm64 --args="target_os = \"android\"
+        $(echo "$ARGS" | sed -E 's/chrome_pgo_phase *= *2.*/chrome_pgo_phase = 0/')"
+        fi
+
+    - name: Compile
+      id: build
+      shell: bash
+      run: |
+        cd "$WORK/chromium/src"
+        # stop after 5 hours of job time, leaving time to save before the 6 hour limit
+        BUDGET=$(( 300 * 60 - ($(date +%s) - JOB_START) ))
+        set +e
+        timeout -s INT -k 10m "$BUDGET" autoninja -C out/arm64 chrome_public_apk --offline
+        CODE=$?
+        set -e
+        df -h /
+        if [ $CODE -eq 0 ]; then
+          echo "finished=true" >> "$GITHUB_OUTPUT"
+        elif [ $CODE -eq 124 ]; then
+          echo "finished=false" >> "$GITHUB_OUTPUT"
+        else
+          exit $CODE
+        fi
+
+    - name: Pack progress
+      if: steps.build.outputs.finished == 'false'
+      shell: bash
+      run: |
+        cd "$WORK/chromium/src"
+        tar --format=posix -I 'zstd -T0 -3' -cf "$WORK/out.tar.zst" out
+        ls -lh "$WORK/out.tar.zst"
+
+    - name: Save progress
+      if: steps.build.outputs.finished == 'false'
+      uses: actions/upload-artifact@v4
+      with:
+        name: out-stage
+        path: ${{ env.WORK }}/out.tar.zst
+        compression-level: 0
+        retention-days: 3
+        overwrite: true
+        if-no-files-found: error
+
+    - name: Upload APK
+      if: steps.build.outputs.finished == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: inway-arm64-apk
+        path: ${{ env.WORK }}/chromium/src/out/arm64/apks/*.apk
+        if-no-files-found: error
