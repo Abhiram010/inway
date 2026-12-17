@@ -1,0 +1,120 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java
+index 92467433b..dd3333a46 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/LayoutManagerChrome.java
+@@ -38,6 +38,7 @@ import org.chromium.chrome.browser.tab_ui.TabContentManager;
+ import org.chromium.chrome.browser.tab_ui.TabContentManager.ThumbnailChangeListener;
+ import org.chromium.chrome.browser.tab_ui.TabSwitcher;
+ import org.chromium.chrome.browser.tabmodel.TabCreatorManager;
++import org.chromium.chrome.browser.tabmodel.TabCreatorUtil;
+ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+ import org.chromium.chrome.browser.tabmodel.TabModelUtils;
+ import org.chromium.chrome.browser.theme.ThemeColorProvider;
+@@ -221,6 +222,13 @@ public class LayoutManagerChrome extends LayoutManagerImpl implements Accessibil
+         TabContentManager content = assertNonNull(mTabContentManagerSupplier.get());
+         mToolbarSwipeLayout.setTabModelSelector(selector);
+         mToolbarSwipeLayout.setTabContentManager(content);
++        // inway: swiping the toolbar past the last tab opens a new tab.
++        mToolbarSwipeLayout.setNewTabLauncher(
++                () -> {
++                    if (mDestroyChecker.isDestroyed() || isActivityFinishingOrDestroyed()) return;
++                    TabCreatorUtil.launchNtp(
++                            creator.getTabCreator(selector.isIncognitoSelected()));
++                });
+ 
+         if (mHubLayout != null) {
+             mHubLayout.setTabModelSelector(selector);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/ToolbarSwipeLayout.java b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/ToolbarSwipeLayout.java
+index 695951d11..4766fe8c1 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/ToolbarSwipeLayout.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/compositor/layouts/ToolbarSwipeLayout.java
+@@ -23,6 +23,8 @@ import org.chromium.base.supplier.MonotonicObservableSupplier;
+ import org.chromium.base.supplier.NonNullObservableSupplier;
+ import org.chromium.base.supplier.ObservableSuppliers;
+ import org.chromium.base.supplier.SettableNullableObservableSupplier;
++import org.chromium.base.task.PostTask;
++import org.chromium.base.task.TaskTraits;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
+@@ -122,6 +124,14 @@ public class ToolbarSwipeLayout extends Layout {
+     // The tab to select on finishing the animation.
+     private int mNextTabId;
+ 
++    // inway: swiping past the last tab opens a new tab. 0 when the current swipe does not move
++    // past the last tab, otherwise the sign (+1/-1) of the offset that points past the last tab.
++    private int mNewTabSwipeSign;
++    // inway: whether a new tab should be opened once this layout has finished hiding.
++    private boolean mOpenNewTabOnDoneHiding;
++    // inway: opens a new tab in the current tab model. Set by the LayoutManager.
++    private @Nullable Runnable mNewTabLauncher;
++
+     /**
+      * @param context The current Android's context.
+      * @param updateHost The {@link LayoutUpdateHost} view for this layout.
+@@ -234,6 +244,22 @@ public class ToolbarSwipeLayout extends Layout {
+ 
+         TabModelUtils.selectTabById(mTabModelSelector, mNextTabId, TabSelectionType.FROM_USER);
+         super.doneHiding();
++
++        // inway: open the new tab only after the layout has fully hidden and the static layout is
++        // back, so the regular new tab animation runs and the selection above is not undone.
++        final Runnable newTabLauncher = mNewTabLauncher;
++        if (mOpenNewTabOnDoneHiding && newTabLauncher != null) {
++            PostTask.postTask(TaskTraits.UI_DEFAULT, newTabLauncher);
++        }
++        mOpenNewTabOnDoneHiding = false;
++    }
++
++    /**
++     * inway: Sets the action used to open a new tab when the user swipes the toolbar past the last
++     * tab.
++     */
++    public void setNewTabLauncher(@Nullable Runnable newTabLauncher) {
++        mNewTabLauncher = newTabLauncher;
+     }
+ 
+     @Override
+@@ -305,6 +331,14 @@ public class ToolbarSwipeLayout extends Layout {
+                         ? fromIndex - 1
+                         : fromIndex + 1;
+ 
++        // inway: remember whether this swipe goes past the last tab (left in LTR, right in RTL).
++        mNewTabSwipeSign = 0;
++        if ((direction == ScrollDirection.LEFT || direction == ScrollDirection.RIGHT)
++                && toIndex == model.getCount()
++                && toIndex == fromIndex + 1) {
++            mNewTabSwipeSign = dragFromLeftEdge ? 1 : -1;
++        }
++
+         Tab currentTab = mTabModelSelector.getCurrentTab();
+         NativePage nativePage = (currentTab != null) ? currentTab.getNativePage() : null;
+         if (nativePage != null && nativePage.supportsEdgeToEdgeOnTop()) {
+@@ -433,7 +467,18 @@ public class ToolbarSwipeLayout extends Layout {
+ 
+         if (mToTab != mFromTab) {
+             RecordUserAction.record("MobileSideSwipeFinished");
++        } else if (mNewTabSwipeSign != 0
++                && mOffsetTarget * mNewTabSwipeSign > getWidth() / 3
++                && mNewTabLauncher != null) {
++            // inway: a long swipe past the last tab opens a new tab, unless the current tab is
++            // already an untouched new tab page.
++            Tab currentTab = mTabModelSelector.getCurrentTab();
++            mOpenNewTabOnDoneHiding =
++                    currentTab == null
++                            || !UrlUtilities.isNtpUrl(currentTab.getUrl())
++                            || currentTab.canGoBack();
+         }
++        mNewTabSwipeSign = 0;
+ 
+         mNextTabId = mToTab.getId();
+         startHiding();
+@@ -599,6 +644,8 @@ public class ToolbarSwipeLayout extends Layout {
+         mOffsetStart = 0;
+         mOffset = 0;
+         mOffsetTarget = 0;
++        mNewTabSwipeSign = 0;
++        mOpenNewTabOnDoneHiding = false;
+     }
+ 
+     @Override

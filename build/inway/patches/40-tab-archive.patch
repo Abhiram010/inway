@@ -1,0 +1,42 @@
+diff --git a/chrome/android/java/res/xml/main_preferences.xml b/chrome/android/java/res/xml/main_preferences.xml
+index dbb9e5ae7..a2e29e6c4 100644
+--- a/chrome/android/java/res/xml/main_preferences.xml
++++ b/chrome/android/java/res/xml/main_preferences.xml
+@@ -88,8 +88,7 @@
+         android:fragment="org.chromium.chrome.browser.tasks.tab_management.TabsSettings"
+         android:key="tabs"
+         android:order="19"
+-        android:title="@string/tabs_settings_title"
+-        app:isPreferenceVisible="false"/>
++        android:title="@string/tabs_settings_title"/>
+     <Preference
+         android:fragment="org.chromium.chrome.browser.homepage.settings.HomepageSettings"
+         android:key="homepage"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabArchiveSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabArchiveSettings.java
+index f251e6d40..e23f3434d 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabArchiveSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabArchiveSettings.java
+@@ -31,7 +31,8 @@ public class TabArchiveSettings {
+     }
+ 
+     // The default time to consider a tab as inactive.
+-    static final int DEFAULT_ARCHIVE_TIME_HOURS = 21 * 24; // 21 days.
++    // inway: archive after the shortest period the settings screen offers (7 days).
++    static final int DEFAULT_ARCHIVE_TIME_HOURS = 7 * 24; // 7 days.
+     // The default time interval between same-session declutter passes.
+     private static final int DEFAULT_DECLUTTER_INTERVAL_TIME_HOURS = 7 * 24; // 7 days.
+     // The default allowable times we can show an IPH.
+@@ -107,12 +108,11 @@ public class TabArchiveSettings {
+         // are created, and tabs disappearing from tests is very unexpected. For archive tests,
+         // this will need to be turned on manually.
+         return mPrefsManager.readBoolean(
+-                ChromePreferenceKeys.TAB_DECLUTTER_ARCHIVE_ENABLED, false);
++                ChromePreferenceKeys.TAB_DECLUTTER_ARCHIVE_ENABLED, !BuildConfig.IS_FOR_TEST);
+     }
+ 
+     /** Sets whether archive is enabled in settings. */
+     public void setArchiveEnabled(boolean enabled) {
+-        enabled = false;
+         mPrefsManager.writeBoolean(ChromePreferenceKeys.TAB_DECLUTTER_ARCHIVE_ENABLED, enabled);
+     }
+ 

@@ -1,0 +1,289 @@
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index 50bf7c08d..4fae2d5c8 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -719,6 +719,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/fullscreen/FullscreenHtmlApiHandlerFactory.java",
+   "java/src/org/chromium/chrome/browser/fullscreen/FullscreenHtmlApiHandlerLegacy.java",
+   "java/src/org/chromium/chrome/browser/fullscreen/FullscreenToast.java",
++  "java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java",
+   "java/src/org/chromium/chrome/browser/gesturenav/BackActionDelegate.java",
+   "java/src/org/chromium/chrome/browser/gesturenav/GestureNavMetrics.java",
+   "java/src/org/chromium/chrome/browser/gesturenav/GestureNavigationProperties.java",
+diff --git a/chrome/android/java/res/xml/appearance_preferences.xml b/chrome/android/java/res/xml/appearance_preferences.xml
+index d5b5533e6..4688b69e1 100644
+--- a/chrome/android/java/res/xml/appearance_preferences.xml
++++ b/chrome/android/java/res/xml/appearance_preferences.xml
+@@ -35,4 +35,11 @@ exclusive options. -->
+         android:title="@string/bookmark_bar_setting"
+         android:summary="@string/bookmark_bar_setting_subtitle" />
+ 
++    <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
++        android:key="full_screen_browsing"
++        android:order="3"
++        android:persistent="false"
++        android:title="@string/full_screen_browsing_setting"
++        android:summary="@string/full_screen_browsing_setting_summary" />
++
+ </PreferenceScreen>
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index ca37059b3..dae36fcc5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -153,6 +153,7 @@ import org.chromium.chrome.browser.flags.ActivityType;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ import org.chromium.chrome.browser.flags.ChromeSwitches;
+ import org.chromium.chrome.browser.fullscreen.FullscreenOptions;
++import org.chromium.chrome.browser.fullscreen.ImmersiveBrowsingController;
+ import org.chromium.chrome.browser.gesturenav.NavigationSheet;
+ import org.chromium.chrome.browser.glic.GlicButtonDelegate;
+ import org.chromium.chrome.browser.history.HistoryManager;
+@@ -1684,6 +1685,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+ 
+             super.finishNativeInitialization();
+ 
++            // inway: full screen browsing (sticky immersive system bars).
++            new ImmersiveBrowsingController(
++                    this, getLifecycleDispatcher(), getFullscreenManager());
++
+             TabbedStartupWindowPolicyDelegate.getInstance()
+                     .initializeWithNative(UserPrefs.get(profile));
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/appearance/settings/AppearanceSettingsFragment.java b/chrome/android/java/src/org/chromium/chrome/browser/appearance/settings/AppearanceSettingsFragment.java
+index 378fc97c3..70af8ffeb 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/appearance/settings/AppearanceSettingsFragment.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/appearance/settings/AppearanceSettingsFragment.java
+@@ -22,6 +22,7 @@ import org.chromium.chrome.R;
+ import org.chromium.chrome.browser.bookmarks.bar.BookmarkBarConstants;
+ import org.chromium.chrome.browser.bookmarks.bar.BookmarkBarUtils;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
++import org.chromium.chrome.browser.fullscreen.ImmersiveBrowsingController;
+ import org.chromium.chrome.browser.night_mode.NightModeMetrics.ThemeSettingsEntry;
+ import org.chromium.chrome.browser.night_mode.NightModeUtils;
+ import org.chromium.chrome.browser.night_mode.settings.ThemeSettingsFragment;
+@@ -46,6 +47,7 @@ public class AppearanceSettingsFragment extends ChromeBaseSettingsFragment
+ 
+     public static final String PREF_BOOKMARK_BAR = "bookmark_bar";
+     public static final String PREF_BOOKMARK_BAR_SWITCH = "bookmark_bar_switch";
++    public static final String PREF_FULL_SCREEN_BROWSING = "full_screen_browsing";
+     public static final String PREF_TOOLBAR_SHORTCUT = "toolbar_shortcut";
+     public static final String PREF_UI_THEME = "ui_theme";
+ 
+@@ -68,6 +70,7 @@ public class AppearanceSettingsFragment extends ChromeBaseSettingsFragment
+         initBookmarkBarPref();
+         initToolbarShortcutPref();
+         initUiThemePref();
++        initFullScreenBrowsingPref();
+     }
+ 
+     @Override
+@@ -258,6 +261,18 @@ public class AppearanceSettingsFragment extends ChromeBaseSettingsFragment
+         // LINT.ThenChange(//chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java:InitPrefUiTheme)
+     }
+ 
++    private void initFullScreenBrowsingPref() {
++        ChromeSwitchPreference fullScreenSwitch =
++                (ChromeSwitchPreference) findPreference(PREF_FULL_SCREEN_BROWSING);
++        if (fullScreenSwitch == null) return;
++        fullScreenSwitch.setChecked(ImmersiveBrowsingController.isEnabled());
++        fullScreenSwitch.setOnPreferenceChangeListener(
++                (pref, newValue) -> {
++                    ImmersiveBrowsingController.setEnabled((boolean) newValue);
++                    return true;
++                });
++    }
++
+     private void removePreference(String prefKey) {
+         getPreferenceScreen().removePreference(findPreference(prefKey));
+     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
+new file mode 100644
+index 000000000..93725c784
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
+@@ -0,0 +1,168 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++package org.chromium.chrome.browser.fullscreen;
++
++import android.app.Activity;
++import android.os.Build;
++import android.os.Handler;
++import android.os.Looper;
++import android.view.View;
++import android.view.Window;
++
++import androidx.core.view.WindowCompat;
++import androidx.core.view.WindowInsetsCompat;
++import androidx.core.view.WindowInsetsControllerCompat;
++
++import org.chromium.base.ContextUtils;
++import org.chromium.base.DeviceInfo;
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.chrome.browser.lifecycle.ActivityLifecycleDispatcher;
++import org.chromium.chrome.browser.lifecycle.DestroyObserver;
++import org.chromium.chrome.browser.lifecycle.PauseResumeWithNativeObserver;
++import org.chromium.chrome.browser.lifecycle.WindowFocusChangedObserver;
++import org.chromium.chrome.browser.tab.Tab;
++
++/**
++ * inway: keeps the browser window in sticky immersive mode (status and navigation bars hidden, a
++ * swipe from the screen edge shows them transiently) while browsing.
++ *
++ * <p>Web content fullscreen (e.g. video) is left entirely to {@link FullscreenHtmlApiHandlerBase};
++ * this class steps aside while it is active and re-hides the system bars after it exits. It is
++ * only enabled on Android 12+ phones/tablets in a full-screen (not multi-window) window, where the
++ * transient-bars swipe behavior is reliable.
++ */
++@NullMarked
++public class ImmersiveBrowsingController
++        implements WindowFocusChangedObserver,
++                PauseResumeWithNativeObserver,
++                DestroyObserver,
++                FullscreenManager.Observer {
++    /** Shared preference key; also used by the Appearance settings switch. */
++    public static final String PREF_FULL_SCREEN_BROWSING = "inway_full_screen_browsing";
++
++    private static final int APPLY_ON_FOCUS_DELAY_MS = 300;
++    private static final int APPLY_AFTER_WEB_FULLSCREEN_DELAY_MS = 500;
++
++    private final Activity mActivity;
++    private final ActivityLifecycleDispatcher mLifecycleDispatcher;
++    private final FullscreenManager mFullscreenManager;
++    private final Handler mHandler = new Handler(Looper.getMainLooper());
++    private final Runnable mApplyRunnable = this::apply;
++
++    /** Whether this controller currently has the system bars hidden. */
++    private boolean mBarsHiddenByUs;
++
++    private boolean mDestroyed;
++
++    public ImmersiveBrowsingController(
++            Activity activity,
++            ActivityLifecycleDispatcher lifecycleDispatcher,
++            FullscreenManager fullscreenManager) {
++        mActivity = activity;
++        mLifecycleDispatcher = lifecycleDispatcher;
++        mFullscreenManager = fullscreenManager;
++        mLifecycleDispatcher.register(this);
++        mFullscreenManager.addObserver(this);
++        postApply(0);
++    }
++
++    /** Whether full screen browsing is enabled by the user (on by default). */
++    @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
++    public static boolean isEnabled() {
++        return ContextUtils.getAppSharedPreferences().getBoolean(PREF_FULL_SCREEN_BROWSING, true);
++    }
++
++    /** Stores the user's choice. Takes effect the next time the browser window gains focus. */
++    @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
++    public static void setEnabled(boolean enabled) {
++        ContextUtils.getAppSharedPreferences()
++                .edit()
++                .putBoolean(PREF_FULL_SCREEN_BROWSING, enabled)
++                .apply();
++    }
++
++    private static boolean isSupportedDevice() {
++        // Android 11 (R) gives BEHAVIOR_SHOW_BARS_BY_TOUCH semantics for the swipe behavior
++        // (https://crbug.com/40780591) and older versions use legacy flags that interact badly
++        // with the soft keyboard, so only enable on S+.
++        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
++                && !DeviceInfo.isAutomotive()
++                && !DeviceInfo.isDesktop()
++                && !DeviceInfo.isTV()
++                && !DeviceInfo.isXr();
++    }
++
++    private boolean shouldHideBars() {
++        if (!isEnabled() || !isSupportedDevice()) return false;
++        if (mActivity.isInMultiWindowMode() || mActivity.isInPictureInPictureMode()) return false;
++        return true;
++    }
++
++    private void postApply(int delayMs) {
++        if (mDestroyed) return;
++        mHandler.removeCallbacks(mApplyRunnable);
++        mHandler.postDelayed(mApplyRunnable, delayMs);
++    }
++
++    private void apply() {
++        if (mDestroyed || mActivity.isFinishing()) return;
++        // Web content fullscreen owns the system bars while it is active.
++        if (mFullscreenManager.getPersistentFullscreenMode()) return;
++
++        Window window = mActivity.getWindow();
++        if (window == null) return;
++        View decor = window.getDecorView();
++        if (decor == null) return;
++        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decor);
++
++        if (shouldHideBars()) {
++            controller.setSystemBarsBehavior(
++                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
++            controller.hide(WindowInsetsCompat.Type.systemBars());
++            mBarsHiddenByUs = true;
++        } else if (mBarsHiddenByUs) {
++            controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT);
++            controller.show(WindowInsetsCompat.Type.systemBars());
++            mBarsHiddenByUs = false;
++        }
++    }
++
++    // WindowFocusChangedObserver
++
++    @Override
++    public void onWindowFocusChanged(boolean hasFocus) {
++        // Dialogs, menus and other windows may bring the bars back; re-apply once the browser
++        // window has focus again.
++        if (hasFocus) postApply(APPLY_ON_FOCUS_DELAY_MS);
++    }
++
++    // PauseResumeWithNativeObserver
++
++    @Override
++    public void onResumeWithNative() {
++        postApply(0);
++    }
++
++    @Override
++    public void onPauseWithNative() {}
++
++    // FullscreenManager.Observer
++
++    @Override
++    public void onExitFullscreen(Tab tab) {
++        // FullscreenHtmlApiHandlerBase shows the system bars when leaving web fullscreen.
++        postApply(APPLY_AFTER_WEB_FULLSCREEN_DELAY_MS);
++    }
++
++    // DestroyObserver
++
++    @Override
++    public void onDestroy() {
++        mDestroyed = true;
++        mHandler.removeCallbacks(mApplyRunnable);
++        mFullscreenManager.removeObserver(this);
++        mLifecycleDispatcher.unregister(this);
++    }
++}
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index a7b76f094..fd6ead5e6 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -1176,6 +1176,12 @@ For more settings that use data to improve your Chrome experience, go to <ph nam
+       <message name="IDS_BOOKMARK_BAR_SETTING_SUBTITLE" desc="Subtitle hint for the bookmark bar setting.">
+         Hidden on narrow screens
+       </message>
++      <message name="IDS_FULL_SCREEN_BROWSING_SETTING" desc="Title for the setting that hides the Android status and navigation bars while browsing.">
++        Full screen browsing
++      </message>
++      <message name="IDS_FULL_SCREEN_BROWSING_SETTING_SUMMARY" desc="Summary for the full screen browsing setting.">
++        Hide the status and navigation bars. Swipe from the edge of the screen to show them.
++      </message>
+       <if expr="enable_extensions_core">
+         <message name="IDS_EXTENSIONS_PIN_TO_TOOLBAR_SETTING" desc="Title Text of the button that pins the extensions menu icon (the puzzle piece icon) to the toolbar.">
+           Pin to toolbar
