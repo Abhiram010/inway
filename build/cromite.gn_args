@@ -178,3 +178,6 @@ if (target_os == "linux") {
 google_api_key=""
 google_default_client_id=""
 google_default_client_secret=""
+
+# inway: disable Safe Browsing (removes phishing and malware warnings; may need compile fixes)
+safe_browsing_mode=0
