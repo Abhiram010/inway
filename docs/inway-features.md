@@ -9,6 +9,10 @@ Status:
 
 Nothing here is verified until it runs on a phone.
 
+## Rule
+
+Every browser setting stays. The new design adds to them and hides nothing for good.
+
 ## Stage 1: first APK
 
 | Feature | Status |
@@ -29,7 +33,8 @@ Nothing here is verified until it runs on a phone.
 | Toolbar at the bottom | Engine |
 | Private tabs, bookmarks, history, downloads, find in page, desktop site | Engine |
 | Lock private tabs with fingerprint or device lock | Small |
-| Remove Google search as a choice and default | Small |
+| Choose your search engine (all choices stay) | Engine |
+| DuckDuckGo as the default search | Small |
 | inway name, icon and package id | Small |
 | Delete browsing data as one sheet | Small |
 
