@@ -1,0 +1,12 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+index 6b67e04057..9b69f8666f 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+@@ -1205,7 +1205,6 @@ public class NewTabPage
+ 
+     @Override
+     public boolean useLightIconTint() {
+-        if (mInwayHomeView != null) return true;
+         return mUseLightIconTint;
+     }
+ 

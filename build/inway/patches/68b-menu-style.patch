@@ -1,0 +1,45 @@
+diff --git a/chrome/browser/ui/android/appmenu/internal/java/res/layout/divider_line_menu_item.xml b/chrome/browser/ui/android/appmenu/internal/java/res/layout/divider_line_menu_item.xml
+index 5361c212e..c3d97da44 100644
+--- a/chrome/browser/ui/android/appmenu/internal/java/res/layout/divider_line_menu_item.xml
++++ b/chrome/browser/ui/android/appmenu/internal/java/res/layout/divider_line_menu_item.xml
+@@ -5,20 +5,19 @@ Use of this source code is governed by a BSD-style license that can be
+ found in the LICENSE file.
+ -->
+ 
++<!-- inway: groups are separated by a full-width band, like a grouped iOS list. -->
+ <LinearLayout
+     xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:app="http://schemas.android.com/apk/res-auto"
+-    style="@style/OverflowMenuItem"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+     android:paddingVertical="@dimen/overflow_menu_divider_line_padding"
++    android:background="@color/inway_menu_group_band"
+     android:importantForAccessibility="noHideDescendants"
+     android:visibility="visible"
+     android:focusable="false">
+ 
+     <View
+-        style="@style/HorizontalDivider"
+         android:layout_width="match_parent"
+-        android:background="@drawable/divider_line_bg" />
++        android:layout_height="@dimen/divider_height" />
+ 
+-</LinearLayout>
+\ No newline at end of file
++</LinearLayout>
+diff --git a/chrome/browser/ui/android/appmenu/internal/java/res/values/dimens.xml b/chrome/browser/ui/android/appmenu/internal/java/res/values/dimens.xml
+index 3eea41c6f..49d346aa3 100644
+--- a/chrome/browser/ui/android/appmenu/internal/java/res/values/dimens.xml
++++ b/chrome/browser/ui/android/appmenu/internal/java/res/values/dimens.xml
+@@ -24,7 +24,9 @@ found in the LICENSE file.
+     <dimen name="menu_item_text_padding_start">12dp</dimen>
+ 
+     <!-- Menu divider dimens -->
+-    <dimen name="overflow_menu_divider_line_padding">5dp</dimen>
++    <dimen name="overflow_menu_divider_line_padding">3dp</dimen>
++    <!-- inway: color of the band between menu groups. -->
++    <color name="inway_menu_group_band">#33000000</color>
+ 
+     <!-- Lateral margin for the app menu when anchored to the bottom bar. -->
+     <dimen name="bottom_bar_app_menu_lateral_margin">12dp</dimen>

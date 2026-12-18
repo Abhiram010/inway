@@ -1,0 +1,1025 @@
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index bfb8eebcf..841cd97be 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1180,6 +1180,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/suggestions/tile/tile_edit_dialog/CustomTileEditDelegates.java",
+   "java/src/org/chromium/chrome/browser/suggestions/tile/tile_edit_dialog/CustomTileEditMediator.java",
+   "java/src/org/chromium/chrome/browser/suggestions/tile/tile_edit_dialog/CustomTileEditView.java",
++  "java/src/org/chromium/chrome/browser/spaces/SpacesDialog.java",
+   "java/src/org/chromium/chrome/browser/summarize/SummarizePageDialog.java",
+   "java/src/org/chromium/chrome/browser/summarize/SummarizeSettings.java",
+   "java/src/org/chromium/chrome/browser/supervised_user/ChildAccountService.java",
+diff --git a/chrome/android/java/res/values/ids.xml b/chrome/android/java/res/values/ids.xml
+index a32df0cb4..58d1db056 100644
+--- a/chrome/android/java/res/values/ids.xml
++++ b/chrome/android/java/res/values/ids.xml
+@@ -279,6 +279,7 @@ found in the LICENSE file.
+     <item type="id" name="send_to_your_device_menu_id" />
+     <item type="id" name="share_menu_id" />
+     <item type="id" name="show_reading_list_menu_id" />
++    <item type="id" name="spaces_menu_id" />
+     <item type="id" name="submenu_header_menu_id" />
+     <item type="id" name="summarize_page_menu_id" />
+     <item type="id" name="tab_group_menu_item_id" />
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/spaces/SpacesDialog.java b/chrome/android/java/src/org/chromium/chrome/browser/spaces/SpacesDialog.java
+new file mode 100644
+index 000000000..c438afb76
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/spaces/SpacesDialog.java
+@@ -0,0 +1,839 @@
++// Copyright 2026 The inway Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++package org.chromium.chrome.browser.spaces;
++
++import android.app.Activity;
++import android.app.Dialog;
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.graphics.Typeface;
++import android.graphics.drawable.Drawable;
++import android.graphics.drawable.GradientDrawable;
++import android.text.InputType;
++import android.text.TextUtils;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.EditText;
++import android.widget.FrameLayout;
++import android.widget.GridLayout;
++import android.widget.ImageView;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import androidx.appcompat.app.AlertDialog;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import org.chromium.base.ContextUtils;
++import org.chromium.base.Token;
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.R;
++import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.chrome.browser.tab.TabLaunchType;
++import org.chromium.chrome.browser.tabmodel.TabClosureParams;
++import org.chromium.chrome.browser.tabmodel.TabGroupMergeNotificationType;
++import org.chromium.chrome.browser.tabmodel.TabModel;
++import org.chromium.chrome.browser.tabmodel.TabModelSelector;
++import org.chromium.chrome.browser.tabmodel.TabModelUtils;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.Locale;
++
++/**
++ * inway: Arc-style spaces. A space is a titled Chromium tab group; the first space also holds
++ * ungrouped tabs. Pinned tabs are Chromium pinned tabs and show in every space. Favorites are
++ * stored per space on the device. Tidy closes unpinned tabs of the space that were not shown for
++ * 12 hours (they stay in Recent tabs and history).
++ */
++@NullMarked
++public final class SpacesDialog {
++    private static final String PREFS_FILE = "inway_spaces";
++    private static final String KEY_SPACES = "spaces";
++    private static final String KEY_CURRENT = "current";
++    private static final String KEY_FAV_PREFIX = "fav_";
++    private static final long TIDY_AGE_MS = 12L * 60 * 60 * 1000;
++    private static final int MAX_FAVORITES = 8;
++
++    private static final int BG = 0xFF000000;
++    private static final int CARD = 0xFF1C1C1E;
++    private static final int TILE = 0xFF2C2C2E;
++    private static final int ICON = 0xFF3A3A3C;
++    private static final int SELECTED = 0xFF636366;
++    private static final int TEXT = 0xFFF4F4F4;
++    private static final int SECONDARY = 0xFF98989F;
++    private static final int TERTIARY = 0xFF636366;
++    private static final int SEPARATOR = 0xA6545458;
++
++    private final Activity mActivity;
++    private final TabModelSelector mSelector;
++    private final Dialog mDialog;
++    private final LinearLayout mContent;
++    private final @Nullable Tab mOpenerTab;
++
++    private SpacesDialog(Activity activity, TabModelSelector selector) {
++        mActivity = activity;
++        mSelector = selector;
++        mOpenerTab = TabModelUtils.getCurrentTab(selector.getCurrentModel());
++        mDialog = new Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
++        ScrollView scroll = new ScrollView(activity);
++        scroll.setBackgroundColor(BG);
++        scroll.setFillViewport(true);
++        mContent = new LinearLayout(activity);
++        mContent.setOrientation(LinearLayout.VERTICAL);
++        mContent.setPadding(dp(16), dp(24), dp(16), dp(24));
++        scroll.addView(
++                mContent,
++                new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        mDialog.setContentView(scroll);
++    }
++
++    /** Shows the spaces screen for the current tab model. */
++    public static void show(Activity activity, TabModelSelector selector) {
++        SpacesDialog dialog = new SpacesDialog(activity, selector);
++        dialog.syncSpacesWithGroups();
++        dialog.render();
++        dialog.mDialog.show();
++    }
++
++    // ---------------------------------------------------------------------------------------
++    // Storage.
++
++    private static SharedPreferences prefs() {
++        return ContextUtils.getApplicationContext()
++                .getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE);
++    }
++
++    private List<String> getSpaces() {
++        List<String> spaces = new ArrayList<>();
++        String saved = prefs().getString(KEY_SPACES, null);
++        if (saved == null) {
++            spaces.add(mActivity.getString(R.string.spaces_default_personal));
++            spaces.add(mActivity.getString(R.string.spaces_default_work));
++            spaces.add(mActivity.getString(R.string.spaces_default_study));
++            return spaces;
++        }
++        try {
++            JSONArray array = new JSONArray(saved);
++            for (int i = 0; i < array.length(); i++) {
++                String name = array.optString(i, "");
++                if (!TextUtils.isEmpty(name) && !spaces.contains(name)) spaces.add(name);
++            }
++        } catch (JSONException e) {
++            // Fall through to the default below.
++        }
++        if (spaces.isEmpty()) spaces.add(mActivity.getString(R.string.spaces_default_personal));
++        return spaces;
++    }
++
++    private static void saveSpaces(List<String> spaces) {
++        prefs().edit().putString(KEY_SPACES, new JSONArray(spaces).toString()).apply();
++    }
++
++    private String getCurrentSpace() {
++        List<String> spaces = getSpaces();
++        String current = prefs().getString(KEY_CURRENT, null);
++        return current != null && spaces.contains(current) ? current : spaces.get(0);
++    }
++
++    private static void setCurrentSpace(String space) {
++        prefs().edit().putString(KEY_CURRENT, space).apply();
++    }
++
++    /** Titled tab groups become spaces, so groups made in the tab switcher show up here too. */
++    private void syncSpacesWithGroups() {
++        List<String> spaces = getSpaces();
++        boolean changed = prefs().getString(KEY_SPACES, null) == null;
++        TabModel model = model();
++        for (Token groupId : model.getAllTabGroupIds()) {
++            String title = model.getTabGroupTitle(groupId);
++            if (!TextUtils.isEmpty(title) && !spaces.contains(title)) {
++                spaces.add(title);
++                changed = true;
++            }
++        }
++        if (changed) saveSpaces(spaces);
++    }
++
++    private static List<String[]> getFavorites(String space) {
++        List<String[]> favorites = new ArrayList<>();
++        String saved = prefs().getString(KEY_FAV_PREFIX + space, null);
++        if (saved == null) return favorites;
++        try {
++            JSONArray array = new JSONArray(saved);
++            for (int i = 0; i < array.length(); i++) {
++                JSONObject item = array.getJSONObject(i);
++                favorites.add(new String[] {item.optString("u"), item.optString("t")});
++            }
++        } catch (JSONException e) {
++            // Ignore broken entries.
++        }
++        return favorites;
++    }
++
++    private static void saveFavorites(String space, List<String[]> favorites) {
++        JSONArray array = new JSONArray();
++        try {
++            for (String[] favorite : favorites) {
++                array.put(new JSONObject().put("u", favorite[0]).put("t", favorite[1]));
++            }
++        } catch (JSONException e) {
++            return;
++        }
++        prefs().edit().putString(KEY_FAV_PREFIX + space, array.toString()).apply();
++    }
++
++    // ---------------------------------------------------------------------------------------
++    // Tab model helpers.
++
++    private TabModel model() {
++        return mSelector.getCurrentModel();
++    }
++
++    private String spaceOf(Tab tab) {
++        List<String> spaces = getSpaces();
++        Token groupId = tab.getTabGroupId();
++        if (groupId != null) {
++            String title = model().getTabGroupTitle(groupId);
++            if (!TextUtils.isEmpty(title) && spaces.contains(title)) return title;
++        }
++        return spaces.get(0);
++    }
++
++    private List<Tab> allTabs() {
++        TabModel model = model();
++        List<Tab> tabs = new ArrayList<>();
++        for (int i = 0; i < model.getCount(); i++) {
++            Tab tab = model.getTabAt(i);
++            if (tab != null) tabs.add(tab);
++        }
++        return tabs;
++    }
++
++    private List<Tab> pinnedTabs() {
++        List<Tab> tabs = new ArrayList<>();
++        for (Tab tab : allTabs()) {
++            if (tab.getIsPinned()) tabs.add(tab);
++        }
++        return tabs;
++    }
++
++    private List<Tab> spaceTabs(String space) {
++        List<Tab> tabs = new ArrayList<>();
++        for (Tab tab : allTabs()) {
++            if (!tab.getIsPinned() && space.equals(spaceOf(tab))) tabs.add(tab);
++        }
++        Collections.sort(tabs, (a, b) -> Long.compare(b.getTimestampMillis(), a.getTimestampMillis()));
++        return tabs;
++    }
++
++    private void moveToSpace(Tab tab, String space) {
++        TabModel model = model();
++        if (tab.getIsPinned() || space.equals(spaceOf(tab))) return;
++        boolean isDefault = space.equals(getSpaces().get(0));
++        if (isDefault) {
++            if (tab.getTabGroupId() != null) {
++                model.getTabUngrouper()
++                        .ungroupTabs(
++                                Collections.singletonList(tab),
++                                /* trailing= */ true,
++                                /* allowDialog= */ false);
++            }
++            return;
++        }
++        Tab destination = null;
++        for (Tab other : allTabs()) {
++            if (other != tab && !other.getIsPinned() && other.getTabGroupId() != null
++                    && space.equals(spaceOf(other))) {
++                destination = other;
++                break;
++            }
++        }
++        if (destination != null) {
++            model.mergeListOfTabsToGroup(
++                    Collections.singletonList(tab),
++                    destination,
++                    TabGroupMergeNotificationType.DONT_NOTIFY);
++            return;
++        }
++        if (tab.getTabGroupId() != null) {
++            model.getTabUngrouper()
++                    .ungroupTabs(
++                            Collections.singletonList(tab),
++                            /* trailing= */ true,
++                            /* allowDialog= */ false);
++        }
++        model.createSingleTabGroup(tab);
++        Token groupId = tab.getTabGroupId();
++        if (groupId != null) model.setTabGroupTitle(groupId, space);
++    }
++
++    private void selectTab(Tab tab) {
++        TabModel model = model();
++        int index = model.indexOf(tab);
++        if (index >= 0) TabModelUtils.setIndex(model, index);
++        mDialog.dismiss();
++    }
++
++    private void openInSpace(@Nullable String url) {
++        TabModel model = model();
++        String space = getCurrentSpace();
++        if (url == null) {
++            model.getTabCreator().launchNtp(TabLaunchType.FROM_CHROME_UI);
++        } else {
++            for (Tab tab : allTabs()) {
++                if (url.equals(tab.getUrl().getSpec())) {
++                    selectTab(tab);
++                    return;
++                }
++            }
++            model.getTabCreator().launchUrl(url, TabLaunchType.FROM_CHROME_UI);
++        }
++        Tab created = TabModelUtils.getCurrentTab(model);
++        if (created != null && created != mOpenerTab && !created.getIsPinned()) {
++            moveToSpace(created, space);
++        }
++        mDialog.dismiss();
++    }
++
++    private void closeTabs(List<Tab> tabs) {
++        if (tabs.isEmpty()) return;
++        model().getTabRemover()
++                .closeTabs(
++                        TabClosureParams.closeTabs(tabs).allowUndo(true).build(),
++                        /* allowDialog= */ false);
++    }
++
++    private void tidy() {
++        long now = System.currentTimeMillis();
++        List<Tab> stale = new ArrayList<>();
++        for (Tab tab : spaceTabs(getCurrentSpace())) {
++            if (tab != mOpenerTab && now - tab.getTimestampMillis() >= TIDY_AGE_MS) stale.add(tab);
++        }
++        if (stale.isEmpty()) {
++            Toast.makeText(mActivity, R.string.spaces_tidy_nothing, Toast.LENGTH_SHORT).show();
++            return;
++        }
++        closeTabs(stale);
++        Toast.makeText(
++                        mActivity,
++                        mActivity.getString(R.string.spaces_tidy_done, stale.size()),
++                        Toast.LENGTH_SHORT)
++                .show();
++        render();
++    }
++
++    // ---------------------------------------------------------------------------------------
++    // Rendering.
++
++    private void render() {
++        mContent.removeAllViews();
++        String current = getCurrentSpace();
++        List<String> spaces = getSpaces();
++
++        ImageView back = new ImageView(mActivity);
++        Drawable arrow = mActivity.getDrawable(R.drawable.arrow_back_24px);
++        if (arrow != null) {
++            arrow = arrow.mutate();
++            arrow.setTint(TEXT);
++            back.setImageDrawable(arrow);
++        }
++        back.setScaleType(ImageView.ScaleType.CENTER);
++        back.setBackground(rounded(CARD, 22));
++        back.setContentDescription(mActivity.getString(R.string.back));
++        back.setOnClickListener(v -> mDialog.dismiss());
++        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(dp(44), dp(44));
++        backParams.bottomMargin = dp(16);
++        mContent.addView(back, backParams);
++
++        TextView title = text(current, 34, TEXT);
++        title.setTypeface(Typeface.DEFAULT_BOLD);
++        title.setPadding(dp(4), 0, dp(4), 0);
++        title.setOnLongClickListener(
++                v -> {
++                    showSpaceOptions(current);
++                    return true;
++                });
++        mContent.addView(title);
++
++        // Space switcher.
++        LinearLayout switcher = new LinearLayout(mActivity);
++        switcher.setPadding(dp(2), dp(2), dp(2), dp(2));
++        switcher.setBackground(rounded(CARD, 9));
++        for (String space : spaces) {
++            TextView button = text(space, 13, TEXT);
++            button.setGravity(Gravity.CENTER);
++            button.setSingleLine(true);
++            button.setEllipsize(TextUtils.TruncateAt.END);
++            boolean selected = space.equals(current);
++            if (selected) {
++                button.setTypeface(Typeface.DEFAULT_BOLD);
++                button.setBackground(rounded(SELECTED, 7));
++            }
++            button.setOnClickListener(
++                    v -> {
++                        setCurrentSpace(space);
++                        render();
++                    });
++            button.setOnLongClickListener(
++                    v -> {
++                        showSpaceOptions(space);
++                        return true;
++                    });
++            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(32), 1f);
++            params.leftMargin = dp(1);
++            params.rightMargin = dp(1);
++            switcher.addView(button, params);
++        }
++        TextView add = text("+", 17, TEXT);
++        add.setGravity(Gravity.CENTER);
++        add.setContentDescription(mActivity.getString(R.string.spaces_new_space));
++        add.setOnClickListener(v -> promptForName(null));
++        switcher.addView(add, new LinearLayout.LayoutParams(dp(40), dp(32)));
++        LinearLayout.LayoutParams switcherParams = matchWrap();
++        switcherParams.topMargin = dp(12);
++        mContent.addView(switcher, switcherParams);
++
++        renderFavorites(current);
++
++        // Pinned.
++        List<Tab> pinned = pinnedTabs();
++        if (!pinned.isEmpty()) {
++            mContent.addView(header(mActivity.getString(R.string.spaces_pinned)));
++            LinearLayout card = card();
++            for (int i = 0; i < pinned.size(); i++) {
++                if (i > 0) card.addView(separator());
++                card.addView(tabRow(pinned.get(i), null));
++            }
++            mContent.addView(card);
++        }
++
++        // Today.
++        mContent.addView(header(mActivity.getString(R.string.spaces_today)));
++        List<Tab> tabs = spaceTabs(current);
++        LinearLayout card = card();
++        if (tabs.isEmpty()) {
++            TextView empty = text(mActivity.getString(R.string.spaces_empty), 16, SECONDARY);
++            empty.setGravity(Gravity.CENTER_VERTICAL);
++            empty.setPadding(dp(16), 0, dp(16), 0);
++            card.addView(empty, new LinearLayout.LayoutParams(
++                    ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
++        }
++        long now = System.currentTimeMillis();
++        for (int i = 0; i < tabs.size(); i++) {
++            if (i > 0) card.addView(separator());
++            card.addView(tabRow(tabs.get(i), age(now - tabs.get(i).getTimestampMillis())));
++        }
++        mContent.addView(card);
++
++        // Actions.
++        LinearLayout actions = new LinearLayout(mActivity);
++        TextView newTab = actionButton(mActivity.getString(R.string.menu_new_tab));
++        newTab.setOnClickListener(v -> openInSpace(null));
++        TextView tidy = actionButton(mActivity.getString(R.string.spaces_tidy));
++        tidy.setOnClickListener(v -> tidy());
++        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, dp(44), 1f);
++        left.rightMargin = dp(4);
++        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, dp(44), 1f);
++        right.leftMargin = dp(4);
++        actions.addView(newTab, left);
++        actions.addView(tidy, right);
++        LinearLayout.LayoutParams actionParams = matchWrap();
++        actionParams.topMargin = dp(16);
++        mContent.addView(actions, actionParams);
++    }
++
++    private void renderFavorites(String space) {
++        mContent.addView(header(mActivity.getString(R.string.spaces_favorites)));
++        List<String[]> favorites = getFavorites(space);
++        GridLayout grid = new GridLayout(mActivity);
++        grid.setColumnCount(4);
++        int count = favorites.size() + (favorites.size() < MAX_FAVORITES ? 1 : 0);
++        for (int i = 0; i < count; i++) {
++            boolean isAdd = i == favorites.size();
++            String label = isAdd ? mActivity.getString(R.string.spaces_add_favorite)
++                    : favorites.get(i)[1];
++            LinearLayout cell = new LinearLayout(mActivity);
++            cell.setOrientation(LinearLayout.VERTICAL);
++            cell.setGravity(Gravity.CENTER_HORIZONTAL);
++            TextView icon = text(isAdd ? "+" : initial(label), 22, TEXT);
++            icon.setGravity(Gravity.CENTER);
++            icon.setBackground(rounded(TILE, 14));
++            cell.addView(icon, new LinearLayout.LayoutParams(dp(60), dp(60)));
++            TextView name = text(label, 12, SECONDARY);
++            name.setSingleLine(true);
++            name.setEllipsize(TextUtils.TruncateAt.END);
++            name.setGravity(Gravity.CENTER_HORIZONTAL);
++            LinearLayout.LayoutParams nameParams = matchWrap();
++            nameParams.topMargin = dp(6);
++            cell.addView(name, nameParams);
++            if (isAdd) {
++                cell.setOnClickListener(v -> addFavorite(space, mOpenerTab));
++            } else {
++                String[] favorite = favorites.get(i);
++                cell.setContentDescription(favorite[1]);
++                cell.setOnClickListener(v -> openInSpace(favorite[0]));
++                cell.setOnLongClickListener(
++                        v -> {
++                            showFavoriteOptions(space, favorite);
++                            return true;
++                        });
++            }
++            GridLayout.LayoutParams params =
++                    new GridLayout.LayoutParams(
++                            GridLayout.spec(GridLayout.UNDEFINED),
++                            GridLayout.spec(GridLayout.UNDEFINED, 1f));
++            params.width = 0;
++            params.bottomMargin = dp(8);
++            grid.addView(cell, params);
++        }
++        mContent.addView(grid, matchWrap());
++    }
++
++    private View tabRow(Tab tab, @Nullable String age) {
++        LinearLayout row = new LinearLayout(mActivity);
++        row.setGravity(Gravity.CENTER_VERTICAL);
++        row.setPadding(dp(16), 0, dp(8), 0);
++        row.setMinimumHeight(dp(44));
++        String label = TextUtils.isEmpty(tab.getTitle()) ? tab.getUrl().getSpec() : tab.getTitle();
++        TextView icon = text(initial(label), 13, TEXT);
++        icon.setGravity(Gravity.CENTER);
++        icon.setBackground(rounded(ICON, 7));
++        row.addView(icon, new LinearLayout.LayoutParams(dp(28), dp(28)));
++        TextView name = text(label, 16, TEXT);
++        name.setSingleLine(true);
++        name.setEllipsize(TextUtils.TruncateAt.END);
++        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0, dp(44), 1f);
++        nameParams.leftMargin = dp(12);
++        name.setGravity(Gravity.CENTER_VERTICAL);
++        row.addView(name, nameParams);
++        if (age != null) {
++            TextView ageView = text(age, 14, SECONDARY);
++            row.addView(ageView);
++        }
++        TextView more = text("⋯", 18, TERTIARY);
++        more.setGravity(Gravity.CENTER);
++        more.setContentDescription(mActivity.getString(R.string.spaces_tab_options));
++        more.setOnClickListener(v -> showTabOptions(tab));
++        row.addView(more, new LinearLayout.LayoutParams(dp(40), dp(44)));
++        row.setOnClickListener(v -> selectTab(tab));
++        row.setOnLongClickListener(
++                v -> {
++                    showTabOptions(tab);
++                    return true;
++                });
++        return row;
++    }
++
++    // ---------------------------------------------------------------------------------------
++    // Menus.
++
++    private void showTabOptions(Tab tab) {
++        List<String> labels = new ArrayList<>();
++        List<Runnable> actions = new ArrayList<>();
++        labels.add(mActivity.getString(tab.getIsPinned() ? R.string.spaces_unpin : R.string.spaces_pin));
++        actions.add(
++                () -> {
++                    if (tab.getIsPinned()) {
++                        model().unpinTab(tab.getId());
++                    } else {
++                        model().pinTab(tab.getId(), /* showUngroupDialog= */ false);
++                    }
++                });
++        labels.add(mActivity.getString(R.string.spaces_add_to_favorites));
++        actions.add(() -> addFavorite(getCurrentSpace(), tab));
++        if (!tab.getIsPinned()) {
++            String current = spaceOf(tab);
++            for (String space : getSpaces()) {
++                if (space.equals(current)) continue;
++                labels.add(mActivity.getString(R.string.spaces_move_to, space));
++                actions.add(() -> moveToSpace(tab, space));
++            }
++        }
++        labels.add(mActivity.getString(R.string.spaces_close_tab));
++        actions.add(() -> closeTabs(Collections.singletonList(tab)));
++        showList(tab.getTitle(), labels, actions);
++    }
++
++    private void showFavoriteOptions(String space, String[] favorite) {
++        List<String> labels = new ArrayList<>();
++        List<Runnable> actions = new ArrayList<>();
++        labels.add(mActivity.getString(R.string.rename));
++        actions.add(() -> renameFavorite(space, favorite));
++        labels.add(mActivity.getString(R.string.remove));
++        actions.add(
++                () -> {
++                    List<String[]> favorites = getFavorites(space);
++                    for (int i = 0; i < favorites.size(); i++) {
++                        if (favorites.get(i)[0].equals(favorite[0])) {
++                            favorites.remove(i);
++                            break;
++                        }
++                    }
++                    saveFavorites(space, favorites);
++                });
++        showList(favorite[1], labels, actions);
++    }
++
++    private void showSpaceOptions(String space) {
++        List<String> labels = new ArrayList<>();
++        List<Runnable> actions = new ArrayList<>();
++        labels.add(mActivity.getString(R.string.rename));
++        actions.add(() -> promptForName(space));
++        if (getSpaces().size() > 1) {
++            labels.add(mActivity.getString(R.string.spaces_delete_space));
++            actions.add(() -> confirmDelete(space));
++        }
++        showList(space, labels, actions);
++    }
++
++    private void showList(String title, List<String> labels, List<Runnable> actions) {
++        new AlertDialog.Builder(mActivity, R.style.ThemeOverlay_BrowserUI_AlertDialog)
++                .setTitle(title)
++                .setItems(
++                        labels.toArray(new String[0]),
++                        (d, which) -> {
++                            actions.get(which).run();
++                            render();
++                        })
++                .show();
++    }
++
++    private void addFavorite(String space, @Nullable Tab tab) {
++        if (tab == null || tab.isNativePage()) {
++            Toast.makeText(mActivity, R.string.spaces_favorite_unavailable, Toast.LENGTH_SHORT)
++                    .show();
++            return;
++        }
++        String url = tab.getUrl().getSpec();
++        String scheme = tab.getUrl().getScheme();
++        if (!"http".equals(scheme) && !"https".equals(scheme)) {
++            Toast.makeText(mActivity, R.string.spaces_favorite_unavailable, Toast.LENGTH_SHORT)
++                    .show();
++            return;
++        }
++        List<String[]> favorites = getFavorites(space);
++        for (String[] favorite : favorites) {
++            if (favorite[0].equals(url)) return;
++        }
++        if (favorites.size() >= MAX_FAVORITES) favorites.remove(0);
++        String title = TextUtils.isEmpty(tab.getTitle()) ? tab.getUrl().getHost() : tab.getTitle();
++        favorites.add(new String[] {url, title});
++        saveFavorites(space, favorites);
++        render();
++    }
++
++    private void renameFavorite(String space, String[] favorite) {
++        EditText input = nameInput(favorite[1]);
++        new AlertDialog.Builder(mActivity, R.style.ThemeOverlay_BrowserUI_AlertDialog)
++                .setTitle(R.string.rename)
++                .setView(wrapInput(input))
++                .setNegativeButton(R.string.cancel, null)
++                .setPositiveButton(
++                        R.string.save,
++                        (d, w) -> {
++                            String name = input.getText().toString().trim();
++                            if (name.isEmpty()) return;
++                            List<String[]> favorites = getFavorites(space);
++                            for (String[] item : favorites) {
++                                if (item[0].equals(favorite[0])) item[1] = name;
++                            }
++                            saveFavorites(space, favorites);
++                            render();
++                        })
++                .show();
++    }
++
++    /** Creates a space when {@code oldName} is null, renames it otherwise. */
++    private void promptForName(@Nullable String oldName) {
++        EditText input = nameInput(oldName == null ? "" : oldName);
++        new AlertDialog.Builder(mActivity, R.style.ThemeOverlay_BrowserUI_AlertDialog)
++                .setTitle(oldName == null ? R.string.spaces_new_space : R.string.rename)
++                .setView(wrapInput(input))
++                .setNegativeButton(R.string.cancel, null)
++                .setPositiveButton(
++                        R.string.save,
++                        (d, w) -> {
++                            String name = input.getText().toString().trim();
++                            List<String> spaces = getSpaces();
++                            if (name.isEmpty() || spaces.contains(name)) return;
++                            if (oldName == null) {
++                                spaces.add(name);
++                            } else {
++                                int index = spaces.indexOf(oldName);
++                                if (index < 0) return;
++                                List<Tab> members = spaceTabs(oldName);
++                                spaces.set(index, name);
++                                renameGroups(members, name);
++                                String favorites = prefs().getString(KEY_FAV_PREFIX + oldName, null);
++                                SharedPreferences.Editor editor = prefs().edit();
++                                editor.remove(KEY_FAV_PREFIX + oldName);
++                                if (favorites != null) {
++                                    editor.putString(KEY_FAV_PREFIX + name, favorites);
++                                }
++                                editor.apply();
++                            }
++                            saveSpaces(spaces);
++                            setCurrentSpace(name);
++                            render();
++                        })
++                .show();
++    }
++
++    private void renameGroups(List<Tab> members, String name) {
++        TabModel model = model();
++        for (Tab tab : members) {
++            Token groupId = tab.getTabGroupId();
++            if (groupId != null) model.setTabGroupTitle(groupId, name);
++        }
++    }
++
++    private void confirmDelete(String space) {
++        List<String> spaces = getSpaces();
++        String fallback = spaces.get(0).equals(space) ? spaces.get(1) : spaces.get(0);
++        new AlertDialog.Builder(mActivity, R.style.ThemeOverlay_BrowserUI_AlertDialog)
++                .setTitle(R.string.spaces_delete_space)
++                .setMessage(mActivity.getString(R.string.spaces_delete_confirm, space, fallback))
++                .setNegativeButton(R.string.cancel, null)
++                .setPositiveButton(
++                        R.string.delete,
++                        (d, w) -> {
++                            List<Tab> members = spaceTabs(space);
++                            List<String> updated = getSpaces();
++                            updated.remove(space);
++                            if (spaces.get(0).equals(space)) {
++                                // The new first space takes the ungrouped tabs.
++                                saveSpaces(updated);
++                                for (Tab tab : members) {
++                                    if (tab.getTabGroupId() != null) moveToSpace(tab, fallback);
++                                }
++                                for (Tab tab : spaceTabs(fallback)) {
++                                    if (tab.getTabGroupId() != null) {
++                                        model().getTabUngrouper()
++                                                .ungroupTabs(
++                                                        Collections.singletonList(tab),
++                                                        /* trailing= */ true,
++                                                        /* allowDialog= */ false);
++                                    }
++                                }
++                            } else {
++                                for (Tab tab : members) moveToSpace(tab, fallback);
++                                saveSpaces(updated);
++                            }
++                            prefs().edit().remove(KEY_FAV_PREFIX + space).apply();
++                            setCurrentSpace(fallback);
++                            render();
++                        })
++                .show();
++    }
++
++    // ---------------------------------------------------------------------------------------
++    // View helpers.
++
++    private EditText nameInput(String value) {
++        EditText input = new EditText(mActivity);
++        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
++        input.setSingleLine(true);
++        input.setHint(R.string.spaces_space_name);
++        input.setText(value);
++        input.setSelection(value.length());
++        return input;
++    }
++
++    private View wrapInput(EditText input) {
++        FrameLayout frame = new FrameLayout(mActivity);
++        frame.setPadding(dp(24), dp(8), dp(24), 0);
++        frame.addView(input);
++        return frame;
++    }
++
++    private String age(long millis) {
++        long minutes = Math.max(0, millis / 60000);
++        if (minutes < 60) return mActivity.getString(R.string.spaces_age_minutes, (int) minutes);
++        long hours = minutes / 60;
++        if (hours < 48) return mActivity.getString(R.string.spaces_age_hours, (int) hours);
++        return mActivity.getString(R.string.spaces_age_days, (int) (hours / 24));
++    }
++
++    private static String initial(String label) {
++        String trimmed = label.trim();
++        if (trimmed.startsWith("http://")) trimmed = trimmed.substring(7);
++        if (trimmed.startsWith("https://")) trimmed = trimmed.substring(8);
++        if (trimmed.startsWith("www.")) trimmed = trimmed.substring(4);
++        if (trimmed.isEmpty()) return "?";
++        return trimmed.substring(0, trimmed.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT);
++    }
++
++    private TextView header(String label) {
++        TextView header = text(label, 13, SECONDARY);
++        LinearLayout.LayoutParams params = matchWrap();
++        params.setMargins(dp(16), dp(16), dp(16), dp(6));
++        header.setLayoutParams(params);
++        return header;
++    }
++
++    private LinearLayout card() {
++        LinearLayout card = new LinearLayout(mActivity);
++        card.setOrientation(LinearLayout.VERTICAL);
++        card.setBackground(rounded(CARD, 12));
++        card.setClipToOutline(true);
++        card.setLayoutParams(matchWrap());
++        return card;
++    }
++
++    private View separator() {
++        View line = new View(mActivity);
++        line.setBackgroundColor(SEPARATOR);
++        LinearLayout.LayoutParams params =
++                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
++        params.leftMargin = dp(16);
++        line.setLayoutParams(params);
++        return line;
++    }
++
++    private TextView actionButton(String label) {
++        TextView button = text(label, 16, TEXT);
++        button.setGravity(Gravity.CENTER);
++        button.setBackground(rounded(CARD, 12));
++        return button;
++    }
++
++    private TextView text(String value, int sp, int color) {
++        TextView view = new TextView(mActivity);
++        view.setText(value);
++        view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
++        view.setTextColor(color);
++        return view;
++    }
++
++    private GradientDrawable rounded(int color, int radiusDp) {
++        GradientDrawable drawable = new GradientDrawable();
++        drawable.setColor(color);
++        drawable.setCornerRadius(dp(radiusDp));
++        return drawable;
++    }
++
++    private static LinearLayout.LayoutParams matchWrap() {
++        return new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++    }
++
++    private int dp(int value) {
++        return Math.round(
++                TypedValue.applyDimension(
++                        TypedValue.COMPLEX_UNIT_DIP,
++                        value,
++                        mActivity.getResources().getDisplayMetrics()));
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+index d21465298..2028bb08f 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -434,6 +434,9 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         // Downloads
+         modelList.add(buildDownloadsItem());
+ 
++        // inway: Spaces, favorites and pinned tabs.
++        if (!isIncognito) modelList.add(buildSpacesItem());
++
+         // Bookmarks
+         modelList.add(mBookmarksItemBuilder.buildBookmarksItem(shouldShowIconBeforeItem));
+ 
+@@ -692,6 +695,9 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         // Downloads
+         modelList.add(buildDownloadsItem());
+ 
++        // inway: Spaces, favorites and pinned tabs.
++        if (!isIncognito) modelList.add(buildSpacesItem());
++
+         // Bookmarks
+         modelList.add(mBookmarksItemBuilder.buildBookmarksParentItem(currentTab));
+ 
+@@ -1662,6 +1668,18 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+                         isMenuIconAtStart()));
+     }
+ 
++    private ListItem buildSpacesItem() {
++        return new ListItem(
++                AppMenuHandler.AppMenuItemType.STANDARD,
++                AppMenuItemUtils.buildModelForStandardMenuItem(
++                        mContext,
++                        getAppMenuItemTheme(),
++                        R.id.spaces_menu_id,
++                        R.string.menu_spaces,
++                        shouldShowIconBeforeItem() ? R.drawable.ic_tab_group_24dp : Resources.ID_NULL,
++                        isMenuIconAtStart()));
++    }
++
+     private boolean shouldShowSummarizePageItem(@Nullable Tab currentTab) {
+         return currentTab != null && shouldShowWebContentsDependentMenuItem(currentTab);
+     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
+index 0a7de0b93..09bef2b01 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
+@@ -160,6 +160,7 @@ import org.chromium.chrome.browser.signin.SigninAndHistorySyncActivityLauncherIm
+ import org.chromium.chrome.browser.signin.WebSigninRedirectCoordinator;
+ import org.chromium.chrome.browser.signin.WebSigninRedirectCoordinatorSupplier;
+ import org.chromium.chrome.browser.signin.services.WebSigninBridge;
++import org.chromium.chrome.browser.spaces.SpacesDialog;
+ import org.chromium.chrome.browser.summarize.SummarizePageDialog;
+ import org.chromium.chrome.browser.tab.AccessibilityVisibilityHandler;
+ import org.chromium.chrome.browser.tab.AutofillSessionLifetimeController;
+@@ -1922,6 +1923,11 @@ public class RootUiCoordinator
+                 RecordUserAction.record("MobileShortcutFindInPage");
+             }
+             return true;
++        } else if (id == R.id.spaces_menu_id) {
++            TabModelSelector selector = mTabModelSelectorSupplier.get();
++            if (selector == null) return false;
++            SpacesDialog.show(mActivity, selector);
++            return true;
+         } else if (id == R.id.summarize_page_menu_id) {
+             // inway: nothing is sent until the user confirms in the dialog.
+             Tab tab = mActivityTabProvider.get();
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index bf247b603..62b6aa7f1 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -4708,6 +4708,84 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_MENU_FIND_IN_PAGE" desc="Menu item allowing users to find text within the current page. [CHAR_LIMIT=27]">
+         Find in page
+       </message>
++      <message name="IDS_MENU_SPACES" desc="Menu item that opens the spaces screen with favorites, pinned tabs and the tabs of each space. [CHAR_LIMIT=27]">
++        Spaces
++      </message>
++      <message name="IDS_SPACES_DEFAULT_PERSONAL" desc="Name of the first default space.">
++        Personal
++      </message>
++      <message name="IDS_SPACES_DEFAULT_WORK" desc="Name of the second default space.">
++        Work
++      </message>
++      <message name="IDS_SPACES_DEFAULT_STUDY" desc="Name of the third default space.">
++        Study
++      </message>
++      <message name="IDS_SPACES_FAVORITES" desc="Header for the favorite sites of a space.">
++        Favorites
++      </message>
++      <message name="IDS_SPACES_PINNED" desc="Header for the pinned tabs.">
++        Pinned
++      </message>
++      <message name="IDS_SPACES_TODAY" desc="Header for the open tabs of a space. Tidy closes tabs not used for 12 hours.">
++        Today, tidy after 12 hours
++      </message>
++      <message name="IDS_SPACES_EMPTY" desc="Shown when a space has no open tabs.">
++        No tabs in this space
++      </message>
++      <message name="IDS_SPACES_TIDY" desc="Button that closes tabs of the space not used for 12 hours. [CHAR_LIMIT=20]">
++        Tidy
++      </message>
++      <message name="IDS_SPACES_TIDY_NOTHING" desc="Shown when no tab needs tidying.">
++        No tabs unused for 12 hours
++      </message>
++      <message name="IDS_SPACES_NEW_SPACE" desc="Title of the dialog that creates a new space.">
++        New space
++      </message>
++      <message name="IDS_SPACES_SPACE_NAME" desc="Hint for the name field of a space or favorite.">
++        Name
++      </message>
++      <message name="IDS_SPACES_DELETE_SPACE" desc="Option that deletes a space.">
++        Delete space
++      </message>
++      <message name="IDS_SPACES_ADD_FAVORITE" desc="Label of the tile that adds the current page to favorites. [CHAR_LIMIT=12]">
++        Add
++      </message>
++      <message name="IDS_SPACES_ADD_TO_FAVORITES" desc="Option that adds a tab to the favorites of the space.">
++        Add to favorites
++      </message>
++      <message name="IDS_SPACES_FAVORITE_UNAVAILABLE" desc="Shown when the page cannot be added to favorites.">
++        Only web pages can be favorites
++      </message>
++      <message name="IDS_SPACES_PIN" desc="Option that pins a tab.">
++        Pin tab
++      </message>
++      <message name="IDS_SPACES_UNPIN" desc="Option that unpins a tab.">
++        Unpin tab
++      </message>
++      <message name="IDS_SPACES_CLOSE_TAB" desc="Option that closes a tab.">
++        Close tab
++      </message>
++      <message name="IDS_SPACES_TAB_OPTIONS" desc="Content description of the button that shows tab options.">
++        Tab options
++      </message>
++      <message name="IDS_SPACES_TIDY_DONE" desc="Shown after tidying; the tabs can be reopened from Recent tabs.">
++        Closed <ph name="COUNT">%1$d<ex>3</ex></ph> tabs. Find them in Recent tabs.
++      </message>
++      <message name="IDS_SPACES_MOVE_TO" desc="Option that moves a tab to another space.">
++        Move to <ph name="SPACE">%1$s<ex>Work</ex></ph>
++      </message>
++      <message name="IDS_SPACES_DELETE_CONFIRM" desc="Message before deleting a space.">
++        Tabs in <ph name="SPACE">%1$s<ex>Study</ex></ph> move to <ph name="OTHER">%2$s<ex>Personal</ex></ph>.
++      </message>
++      <message name="IDS_SPACES_AGE_MINUTES" desc="How long ago a tab was used, in minutes. [CHAR_LIMIT=8]">
++        <ph name="MINUTES">%1$d<ex>5</ex></ph> min
++      </message>
++      <message name="IDS_SPACES_AGE_HOURS" desc="How long ago a tab was used, in hours. [CHAR_LIMIT=8]">
++        <ph name="HOURS">%1$d<ex>2</ex></ph> h
++      </message>
++      <message name="IDS_SPACES_AGE_DAYS" desc="How long ago a tab was used, in days. [CHAR_LIMIT=8]">
++        <ph name="DAYS">%1$d<ex>3</ex></ph> d
++      </message>
+       <message name="IDS_MENU_SUMMARIZE_PAGE" desc="Menu item that summarizes the current page with the user's own AI provider key. [CHAR_LIMIT=27]">
+         Summarize page
+       </message>

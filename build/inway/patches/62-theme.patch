@@ -1,0 +1,401 @@
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index bfb8eebcf..47d7e04f8 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -143,6 +143,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/app/tabwindow/TabWindowManagerSingleton.java",
+   "java/src/org/chromium/chrome/browser/app/usb/UsbNotificationServiceImpl.java",
+   "java/src/org/chromium/chrome/browser/app/xsurface_provider/ProcessScopeDependencyProviderFactoryImpl.java",
++  "java/src/org/chromium/chrome/browser/appearance/settings/AccentColorPreference.java",
+   "java/src/org/chromium/chrome/browser/appearance/settings/AppearanceSettingsFragment.java",
+   "java/src/org/chromium/chrome/browser/appearance/settings/BookmarkBarSettingsFragment.java",
+   "java/src/org/chromium/chrome/browser/appearance/settings/RadioButtonGroupBookmarkBarPreference.java",
+diff --git a/chrome/android/java/res/xml/appearance_preferences.xml b/chrome/android/java/res/xml/appearance_preferences.xml
+index d5b5533e6..10bdd5322 100644
+--- a/chrome/android/java/res/xml/appearance_preferences.xml
++++ b/chrome/android/java/res/xml/appearance_preferences.xml
+@@ -13,6 +13,11 @@ found in the LICENSE file.
+         android:order="0"
+         android:title="@string/theme_settings" />
+ 
++    <org.chromium.chrome.browser.appearance.settings.AccentColorPreference
++        android:key="inway_accent_color"
++        android:order="0"
++        android:title="@string/inway_accent_color" />
++
+     <Preference
+         android:fragment="org.chromium.chrome.browser.toolbar.adaptive.settings.AdaptiveToolbarSettingsFragment"
+         android:key="toolbar_shortcut"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java
+index 8f3a84d19..7265df531 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java
+@@ -867,6 +867,14 @@ public class ChromeBaseAppCompatActivity extends AppCompatActivity
+      * @return whether a color theme has been applied.
+      */
+     protected boolean maybeApplyCustomizedColors() {
++        // inway: user selected accent color from Settings > Appearance > Theme color.
++        Integer inwayAccent =
++                org.chromium.chrome.browser.appearance.settings.AccentColorPreference
++                        .getAccentColor();
++        if (inwayAccent != null) {
++            NtpCustomizationUtils.applyDynamicColorToActivity(this, inwayAccent);
++            return true;
++        }
+         @ColorInt
+         Integer primaryColor =
+                 NtpCustomizationUtils.getPrimaryColorFromCustomizedThemeColor(
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/appearance/settings/AccentColorPreference.java b/chrome/android/java/src/org/chromium/chrome/browser/appearance/settings/AccentColorPreference.java
+new file mode 100644
+index 000000000..e11aef679
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/appearance/settings/AccentColorPreference.java
+@@ -0,0 +1,284 @@
++// Copyright 2026 The inway Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++package org.chromium.chrome.browser.appearance.settings;
++
++import android.app.Activity;
++import android.content.Context;
++import android.graphics.Color;
++import android.graphics.drawable.GradientDrawable;
++import android.text.Editable;
++import android.text.InputFilter;
++import android.text.InputType;
++import android.text.TextWatcher;
++import android.util.AttributeSet;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.View;
++import android.widget.EditText;
++import android.widget.HorizontalScrollView;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import androidx.annotation.ColorInt;
++import androidx.appcompat.app.AlertDialog;
++import androidx.preference.Preference;
++
++import org.chromium.base.ApplicationStatus;
++import org.chromium.base.ContextUtils;
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.R;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++
++/**
++ * inway: lets the user pick an accent color (presets or a custom hex value). The color is used as
++ * the seed for a Material dynamic color scheme applied to every browser activity.
++ */
++@NullMarked
++public class AccentColorPreference extends Preference {
++    /** SharedPreferences key holding the accent color. Absent means the default theme. */
++    public static final String PREF_ACCENT_COLOR = "inway_accent_color";
++
++    private static final int[] PRESET_COLORS = {
++        0, // Default.
++        0xFF64A8FF, 0xFF5ED17A, 0xFFC59BFF, 0xFFFF8AB3, 0xFFFFB454, 0xFFFF6961, 0xFF5AC8C8,
++    };
++    private static final int[] PRESET_NAMES = {
++        R.string.inway_accent_color_default,
++        R.string.inway_accent_color_blue,
++        R.string.inway_accent_color_green,
++        R.string.inway_accent_color_purple,
++        R.string.inway_accent_color_pink,
++        R.string.inway_accent_color_orange,
++        R.string.inway_accent_color_red,
++        R.string.inway_accent_color_teal,
++    };
++
++    public AccentColorPreference(Context context, @Nullable AttributeSet attrs) {
++        super(context, attrs);
++        setPersistent(false);
++        updateSummaryAndIcon();
++    }
++
++    /** Returns the user selected accent color, or null to use the default theme. */
++    @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
++    public static @Nullable Integer getAccentColor() {
++        var prefs = ContextUtils.getAppSharedPreferences();
++        if (!prefs.contains(PREF_ACCENT_COLOR)) return null;
++        return prefs.getInt(PREF_ACCENT_COLOR, 0) | 0xFF000000;
++    }
++
++    @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
++    private static void setAccentColor(@Nullable Integer color) {
++        var editor = ContextUtils.getAppSharedPreferences().edit();
++        if (color == null) {
++            editor.remove(PREF_ACCENT_COLOR);
++        } else {
++            editor.putInt(PREF_ACCENT_COLOR, color | 0xFF000000);
++        }
++        editor.apply();
++    }
++
++    private static String toHex(@ColorInt int color) {
++        return String.format(Locale.US, "#%06X", color & 0xFFFFFF);
++    }
++
++    private static @Nullable Integer parseHex(String text) {
++        String s = text.trim();
++        if (s.startsWith("#")) s = s.substring(1);
++        if (s.length() == 3) {
++            s =
++                    new String(
++                            new char[] {
++                                s.charAt(0), s.charAt(0), s.charAt(1), s.charAt(1), s.charAt(2),
++                                s.charAt(2)
++                            });
++        }
++        if (s.length() != 6) return null;
++        try {
++            return Integer.parseInt(s, 16) | 0xFF000000;
++        } catch (NumberFormatException e) {
++            return null;
++        }
++    }
++
++    private String nameFor(@Nullable Integer color) {
++        Context context = getContext();
++        if (color == null) return context.getString(PRESET_NAMES[0]);
++        for (int i = 1; i < PRESET_COLORS.length; i++) {
++            if (PRESET_COLORS[i] == color) return context.getString(PRESET_NAMES[i]);
++        }
++        return context.getString(R.string.inway_accent_color_custom) + " " + toHex(color);
++    }
++
++    private int dp(int value) {
++        return Math.round(
++                TypedValue.applyDimension(
++                        TypedValue.COMPLEX_UNIT_DIP,
++                        value,
++                        getContext().getResources().getDisplayMetrics()));
++    }
++
++    private GradientDrawable swatch(@Nullable Integer color, boolean selected, int sizeDp) {
++        GradientDrawable d = new GradientDrawable();
++        d.setShape(GradientDrawable.OVAL);
++        d.setSize(dp(sizeDp), dp(sizeDp));
++        if (color == null) {
++            // Default: half light, half dark.
++            d.setOrientation(GradientDrawable.Orientation.TL_BR);
++            d.setGradientType(GradientDrawable.LINEAR_GRADIENT);
++            d.setColors(new int[] {0xFFF4F4F4, 0xFFF4F4F4, 0xFF636366, 0xFF636366});
++        } else {
++            d.setColor(color);
++        }
++        if (selected) {
++            d.setStroke(dp(3), getTextColor());
++        } else {
++            d.setStroke(dp(1), 0x33888888);
++        }
++        return d;
++    }
++
++    private int getTextColor() {
++        TypedValue tv = new TypedValue();
++        if (getContext().getTheme().resolveAttribute(android.R.attr.textColorPrimary, tv, true)) {
++            if (tv.resourceId != 0) {
++                return getContext().getColor(tv.resourceId);
++            }
++            return tv.data;
++        }
++        return Color.GRAY;
++    }
++
++    private void updateSummaryAndIcon() {
++        Integer color = getAccentColor();
++        setSummary(nameFor(color));
++        setIcon(swatch(color, false, 24));
++    }
++
++    @Override
++    protected void onClick() {
++        showDialog();
++    }
++
++    private void showDialog() {
++        Context context = getContext();
++        final Integer[] chosen = {getAccentColor()};
++
++        LinearLayout root = new LinearLayout(context);
++        root.setOrientation(LinearLayout.VERTICAL);
++        root.setPadding(dp(24), dp(8), dp(24), dp(0));
++
++        TextView label = new TextView(context);
++        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
++        label.setPadding(0, 0, 0, dp(12));
++        root.addView(label);
++
++        HorizontalScrollView scroller = new HorizontalScrollView(context);
++        scroller.setHorizontalScrollBarEnabled(false);
++        LinearLayout row = new LinearLayout(context);
++        row.setOrientation(LinearLayout.HORIZONTAL);
++        row.setGravity(Gravity.CENTER_VERTICAL);
++        scroller.addView(row);
++        root.addView(scroller);
++
++        EditText hex = new EditText(context);
++        hex.setSingleLine(true);
++        hex.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
++        hex.setFilters(new InputFilter[] {new InputFilter.LengthFilter(7)});
++        hex.setHint(R.string.inway_accent_color_hex_hint);
++        LinearLayout.LayoutParams hexParams =
++                new LinearLayout.LayoutParams(
++                        LinearLayout.LayoutParams.MATCH_PARENT,
++                        LinearLayout.LayoutParams.WRAP_CONTENT);
++        hexParams.topMargin = dp(16);
++        root.addView(hex, hexParams);
++
++        List<View> swatches = new ArrayList<>();
++        final boolean[] updatingText = {false};
++        Runnable refresh =
++                () -> {
++                    label.setText(nameFor(chosen[0]));
++                    for (int i = 0; i < swatches.size(); i++) {
++                        Integer c = PRESET_COLORS[i] == 0 ? null : PRESET_COLORS[i];
++                        boolean selected =
++                                (c == null && chosen[0] == null)
++                                        || (c != null && c.equals(chosen[0]));
++                        swatches.get(i).setBackground(swatch(c, selected, 40));
++                    }
++                };
++
++        for (int i = 0; i < PRESET_COLORS.length; i++) {
++            final Integer c = PRESET_COLORS[i] == 0 ? null : PRESET_COLORS[i];
++            View v = new View(context);
++            v.setContentDescription(context.getString(PRESET_NAMES[i]));
++            v.setClickable(true);
++            v.setFocusable(true);
++            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(40));
++            lp.setMarginEnd(dp(12));
++            v.setOnClickListener(
++                    view -> {
++                        chosen[0] = c;
++                        updatingText[0] = true;
++                        hex.setText(c == null ? "" : toHex(c));
++                        updatingText[0] = false;
++                        refresh.run();
++                    });
++            row.addView(v, lp);
++            swatches.add(v);
++        }
++
++        hex.setText(chosen[0] == null ? "" : toHex(chosen[0]));
++        hex.addTextChangedListener(
++                new TextWatcher() {
++                    @Override
++                    public void beforeTextChanged(
++                            CharSequence s, int start, int count, int after) {}
++
++                    @Override
++                    public void onTextChanged(CharSequence s, int start, int before, int count) {}
++
++                    @Override
++                    public void afterTextChanged(Editable s) {
++                        if (updatingText[0]) return;
++                        Integer parsed = parseHex(s.toString());
++                        if (parsed != null) {
++                            chosen[0] = parsed;
++                            refresh.run();
++                        }
++                    }
++                });
++        refresh.run();
++
++        AlertDialog dialog =
++                new AlertDialog.Builder(context, R.style.ThemeOverlay_BrowserUI_AlertDialog)
++                        .setTitle(R.string.inway_accent_color)
++                        .setView(root)
++                        .setNegativeButton(R.string.cancel, null)
++                        .setPositiveButton(
++                                R.string.ok,
++                                (d, which) -> {
++                                    Integer old = getAccentColor();
++                                    setAccentColor(chosen[0]);
++                                    updateSummaryAndIcon();
++                                    boolean changed =
++                                            old == null
++                                                    ? chosen[0] != null
++                                                    : !old.equals(chosen[0]);
++                                    if (changed) recreateActivities();
++                                })
++                        .create();
++        dialog.show();
++    }
++
++    private static void recreateActivities() {
++        for (Activity activity : ApplicationStatus.getRunningActivities()) {
++            if (!activity.isFinishing()) activity.recreate();
++        }
++    }
++}
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index bf247b603..493e7d015 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -1182,6 +1182,41 @@ For more settings that use data to improve your Chrome experience, go to <ph nam
+         </message>
+       </if>
+ 
++      <!-- inway: accent color -->
++      <message name="IDS_INWAY_ACCENT_COLOR" desc="Title for the setting that picks the accent color used across the app. [CHAR_LIMIT=32]">
++        Theme color
++      </message>
++      <message name="IDS_INWAY_ACCENT_COLOR_HEX_HINT" desc="Hint for the text field where the user types a custom color as a hex value.">
++        Custom color, for example #64A8FF
++      </message>
++      <message name="IDS_INWAY_ACCENT_COLOR_DEFAULT" desc="Name of an accent color option. [CHAR_LIMIT=32]">
++        Default
++      </message>
++      <message name="IDS_INWAY_ACCENT_COLOR_BLUE" desc="Name of an accent color option. [CHAR_LIMIT=32]">
++        Blue
++      </message>
++      <message name="IDS_INWAY_ACCENT_COLOR_GREEN" desc="Name of an accent color option. [CHAR_LIMIT=32]">
++        Green
++      </message>
++      <message name="IDS_INWAY_ACCENT_COLOR_PURPLE" desc="Name of an accent color option. [CHAR_LIMIT=32]">
++        Purple
++      </message>
++      <message name="IDS_INWAY_ACCENT_COLOR_PINK" desc="Name of an accent color option. [CHAR_LIMIT=32]">
++        Pink
++      </message>
++      <message name="IDS_INWAY_ACCENT_COLOR_ORANGE" desc="Name of an accent color option. [CHAR_LIMIT=32]">
++        Orange
++      </message>
++      <message name="IDS_INWAY_ACCENT_COLOR_RED" desc="Name of an accent color option. [CHAR_LIMIT=32]">
++        Red
++      </message>
++      <message name="IDS_INWAY_ACCENT_COLOR_TEAL" desc="Name of an accent color option. [CHAR_LIMIT=32]">
++        Teal
++      </message>
++      <message name="IDS_INWAY_ACCENT_COLOR_CUSTOM" desc="Name of an accent color option. [CHAR_LIMIT=32]">
++        Custom
++      </message>
++
+       <!-- Themes settings -->
+       <message name="IDS_THEME_SETTINGS" desc="Title for the Theme settings. [CHAR_LIMIT=32]">
+         Theme
+diff --git a/components/browser_ui/widget/android/java/res/values/dimens.xml b/components/browser_ui/widget/android/java/res/values/dimens.xml
+index e7fbb6204..dedb8a62f 100644
+--- a/components/browser_ui/widget/android/java/res/values/dimens.xml
++++ b/components/browser_ui/widget/android/java/res/values/dimens.xml
+@@ -55,10 +55,10 @@ found in the LICENSE file.
+         tools:ignore="UnusedResources">61dp</dimen>
+ 
+     <!-- Settings -->
+-    <dimen name="settings_item_rounded_corner_radius_default">16dp</dimen>
+-    <dimen name="settings_item_rounded_corner_radius_inner">4dp</dimen>
++    <dimen name="settings_item_rounded_corner_radius_default">12dp</dimen>
++    <dimen name="settings_item_rounded_corner_radius_inner">0dp</dimen>
+     <dimen name="settings_item_margin">16dp</dimen>
+-    <dimen name="settings_item_container_vertical_margin">1dp</dimen>
++    <dimen name="settings_item_container_vertical_margin">0.5dp</dimen>
+     <dimen name="settings_section_bottom_margin">8dp</dimen>
+     <dimen name="settings_item_default_padding">16dp</dimen>
+     <dimen name="settings_empty_view_bottom_padding">56dp</dimen>

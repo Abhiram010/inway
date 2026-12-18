@@ -1,0 +1,463 @@
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index 52b575ba1..ef395ad54 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1115,6 +1115,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/share/ChromeCustomShareAction.java",
+   "java/src/org/chromium/chrome/browser/share/LensUtils.java",
+   "java/src/org/chromium/chrome/browser/share/ShareButtonController.java",
++  "java/src/org/chromium/chrome/browser/setup/InwaySetupDialog.java",
+   "java/src/org/chromium/chrome/browser/share/ShareDelegateImpl.java",
+   "java/src/org/chromium/chrome/browser/share/ShareHelper.java",
+   "java/src/org/chromium/chrome/browser/share/ShareUtils.java",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 290439df1..d117e1430 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -1768,6 +1768,18 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+ 
+         DefaultBrowserPromoUtils.getInstance().maybeRecordDeepLinkOutcome();
+ 
++        // inway: first launch setup (shown once, never blocks startup).
++        try {
++            var inwayProfileProvider = getProfileProviderSupplier().get();
++            org.chromium.chrome.browser.setup.InwaySetupDialog.maybeShow(
++                    this,
++                    inwayProfileProvider == null
++                            ? null
++                            : inwayProfileProvider.getOriginalProfile());
++        } catch (RuntimeException e) {
++            // Setup is optional.
++        }
++
+         if (!isColdStart() && isMainIntentLaunchPostOnResume()) {
+             StartupLatencyInjector startupLatencyInjector = new StartupLatencyInjector();
+             startupLatencyInjector.maybeInjectLatency();
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/setup/InwaySetupDialog.java b/chrome/android/java/src/org/chromium/chrome/browser/setup/InwaySetupDialog.java
+new file mode 100644
+index 000000000..261bf8348
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/setup/InwaySetupDialog.java
+@@ -0,0 +1,376 @@
++// Copyright 2026 The inway Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++package org.chromium.chrome.browser.setup;
++
++import android.app.Activity;
++import android.app.Dialog;
++import android.app.role.RoleManager;
++import android.content.Intent;
++import android.graphics.Color;
++import android.graphics.drawable.GradientDrawable;
++import android.os.Build;
++import android.provider.Settings;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++
++import androidx.appcompat.app.AlertDialog;
++
++import org.chromium.base.ContextUtils;
++import org.chromium.base.Log;
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.R;
++import org.chromium.chrome.browser.appearance.settings.AccentColorPreference;
++import org.chromium.chrome.browser.profiles.Profile;
++import org.chromium.chrome.browser.search_engines.TemplateUrlServiceFactory;
++import org.chromium.chrome.browser.summarize.SummarizePageDialog;
++import org.chromium.components.search_engines.TemplateUrl;
++import org.chromium.components.search_engines.TemplateUrlService;
++
++import java.util.List;
++
++/**
++ * inway: first launch setup. Shown once; every step is optional and skippable, and any failure
++ * simply dismisses the screen so startup is never blocked.
++ */
++@NullMarked
++public class InwaySetupDialog {
++    private static final String TAG = "InwaySetup";
++    private static final String PREF_SETUP_SHOWN = "inway_setup_shown";
++    private static final int REQUEST_DEFAULT_BROWSER = 0x1a7e;
++
++    private static final int BG = 0xFF000000;
++    private static final int CARD = 0xFF1C1C1E;
++    private static final int TEXT = 0xFFF4F4F4;
++    private static final int SECONDARY = 0xFF98989F;
++    private static final int SEPARATOR = 0xA6545458;
++
++    private static final int[] PRESET_COLORS = {
++        0, 0xFF64A8FF, 0xFF5ED17A, 0xFFC59BFF, 0xFFFF8AB3, 0xFFFFB454, 0xFFFF6961, 0xFF5AC8C8,
++    };
++    private static final int[] PRESET_NAMES = {
++        R.string.inway_accent_color_default,
++        R.string.inway_accent_color_blue,
++        R.string.inway_accent_color_green,
++        R.string.inway_accent_color_purple,
++        R.string.inway_accent_color_pink,
++        R.string.inway_accent_color_orange,
++        R.string.inway_accent_color_red,
++        R.string.inway_accent_color_teal,
++    };
++
++    private static boolean sShowing;
++
++    private final Activity mActivity;
++    private final Profile mProfile;
++    private final Dialog mDialog;
++    private final @Nullable Integer mInitialAccent;
++    private @Nullable TextView mSearchValue;
++    private @Nullable TextView mColorValue;
++    private @Nullable TextView mStartButton;
++
++    /** Shows the setup screen if it was never shown before. Never throws. */
++    @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
++    public static void maybeShow(Activity activity, @Nullable Profile profile) {
++        try {
++            if (sShowing || profile == null || activity.isFinishing()) return;
++            var prefs = ContextUtils.getAppSharedPreferences();
++            if (prefs.getBoolean(PREF_SETUP_SHOWN, false)) return;
++            // Mark first so a crash inside setup can never trap the user in a loop.
++            prefs.edit().putBoolean(PREF_SETUP_SHOWN, true).apply();
++            new InwaySetupDialog(activity, profile).show();
++        } catch (RuntimeException e) {
++            Log.e(TAG, "Setup failed", e);
++            sShowing = false;
++        }
++    }
++
++    private InwaySetupDialog(Activity activity, Profile profile) {
++        mActivity = activity;
++        mProfile = profile;
++        mInitialAccent = AccentColorPreference.getAccentColor();
++        mDialog = new Dialog(activity, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
++    }
++
++    private void show() {
++        sShowing = true;
++        mDialog.setContentView(buildContent());
++        mDialog.setCancelable(true);
++        mDialog.setOnDismissListener(d -> onFinished());
++        mDialog.show();
++        updateSearchEngine();
++    }
++
++    private void onFinished() {
++        sShowing = false;
++        Integer accent = AccentColorPreference.getAccentColor();
++        boolean changed =
++                mInitialAccent == null ? accent != null : !mInitialAccent.equals(accent);
++        if (changed && !mActivity.isFinishing()) mActivity.recreate();
++    }
++
++    private int dp(int value) {
++        return Math.round(
++                TypedValue.applyDimension(
++                        TypedValue.COMPLEX_UNIT_DIP,
++                        value,
++                        mActivity.getResources().getDisplayMetrics()));
++    }
++
++    private TextView text(int stringId, int sizeSp, int color) {
++        TextView tv = new TextView(mActivity);
++        if (stringId != 0) tv.setText(stringId);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
++        tv.setTextColor(color);
++        return tv;
++    }
++
++    private View buildContent() {
++        LinearLayout root = new LinearLayout(mActivity);
++        root.setOrientation(LinearLayout.VERTICAL);
++        root.setGravity(Gravity.BOTTOM);
++        root.setBackgroundColor(BG);
++        root.setPadding(dp(24), dp(24), dp(24), dp(24));
++
++        TextView title = text(R.string.inway_setup_title, 48, TEXT);
++        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
++        title.setLetterSpacing(-0.03f);
++        root.addView(title);
++
++        TextView tagline = text(R.string.inway_setup_tagline, 18, SECONDARY);
++        LinearLayout.LayoutParams taglineParams =
++                new LinearLayout.LayoutParams(
++                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        taglineParams.topMargin = dp(8);
++        taglineParams.bottomMargin = dp(28);
++        root.addView(tagline, taglineParams);
++
++        LinearLayout card = new LinearLayout(mActivity);
++        card.setOrientation(LinearLayout.VERTICAL);
++        GradientDrawable cardBg = new GradientDrawable();
++        cardBg.setColor(CARD);
++        cardBg.setCornerRadius(dp(12));
++        card.setBackground(cardBg);
++        card.setClipToOutline(true);
++
++        addRow(card, R.string.inway_setup_default_browser, 0, R.string.inway_setup_set, v -> {
++            requestDefaultBrowser((TextView) v.getTag());
++        });
++        addSeparator(card);
++        mSearchValue =
++                addRow(card, R.string.search_engine_settings, 0, R.string.inway_setup_choose,
++                        v -> chooseSearchEngine());
++        addSeparator(card);
++        mColorValue =
++                addRow(card, R.string.inway_setup_color, 0, R.string.inway_setup_choose,
++                        v -> chooseColor());
++        addSeparator(card);
++        addRow(card, R.string.inway_setup_ai_key, R.string.inway_setup_optional,
++                R.string.inway_setup_add, v -> addAiKey((TextView) v.getTag()));
++        root.addView(card);
++
++        TextView start = text(R.string.inway_setup_start, 17, Color.BLACK);
++        start.setGravity(Gravity.CENTER);
++        start.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
++        start.setOnClickListener(v -> mDialog.dismiss());
++        mStartButton = start;
++        updateStartButton();
++        LinearLayout.LayoutParams startParams =
++                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
++        startParams.topMargin = dp(16);
++        root.addView(start, startParams);
++
++        ScrollView scroll = new ScrollView(mActivity);
++        scroll.setFillViewport(true);
++        scroll.setBackgroundColor(BG);
++        scroll.addView(
++                root,
++                new ViewGroup.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        return scroll;
++    }
++
++    private void updateStartButton() {
++        if (mStartButton == null) return;
++        Integer accent = AccentColorPreference.getAccentColor();
++        int color = accent != null ? accent : TEXT;
++        GradientDrawable bg = new GradientDrawable();
++        bg.setColor(color);
++        bg.setCornerRadius(dp(14));
++        mStartButton.setBackground(bg);
++        float luminance =
++                (0.299f * Color.red(color) + 0.587f * Color.green(color)
++                                + 0.114f * Color.blue(color))
++                        / 255f;
++        mStartButton.setTextColor(luminance > 0.6f ? Color.BLACK : Color.WHITE);
++    }
++
++    private void addSeparator(LinearLayout card) {
++        View sep = new View(mActivity);
++        sep.setBackgroundColor(SEPARATOR);
++        LinearLayout.LayoutParams params =
++                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
++        params.leftMargin = dp(16);
++        card.addView(sep, params);
++    }
++
++    /** Adds a row and returns its value text view. The row's tag is the value view. */
++    private TextView addRow(
++            LinearLayout card,
++            int labelId,
++            int subtitleId,
++            int actionId,
++            View.OnClickListener listener) {
++        LinearLayout row = new LinearLayout(mActivity);
++        row.setOrientation(LinearLayout.HORIZONTAL);
++        row.setGravity(Gravity.CENTER_VERTICAL);
++        row.setMinimumHeight(dp(52));
++        row.setPadding(dp(16), dp(6), dp(16), dp(6));
++        TypedValue ripple = new TypedValue();
++        if (mActivity
++                .getTheme()
++                .resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)) {
++            row.setForeground(mActivity.getDrawable(ripple.resourceId));
++        }
++
++        LinearLayout labels = new LinearLayout(mActivity);
++        labels.setOrientation(LinearLayout.VERTICAL);
++        labels.addView(text(labelId, 16, TEXT));
++        if (subtitleId != 0) labels.addView(text(subtitleId, 13, SECONDARY));
++        row.addView(labels, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
++
++        TextView value = text(actionId, 14, SECONDARY);
++        value.setMaxLines(1);
++        value.setPadding(dp(12), 0, 0, 0);
++        row.addView(value);
++
++        row.setTag(value);
++        row.setOnClickListener(
++                v -> {
++                    try {
++                        listener.onClick(v);
++                    } catch (RuntimeException e) {
++                        Log.e(TAG, "Setup step failed", e);
++                    }
++                });
++        card.addView(row);
++        return value;
++    }
++
++    private void requestDefaultBrowser(TextView value) {
++        Intent intent = null;
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
++            RoleManager roleManager = mActivity.getSystemService(RoleManager.class);
++            if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_BROWSER)) {
++                if (roleManager.isRoleHeld(RoleManager.ROLE_BROWSER)) {
++                    value.setText(R.string.inway_setup_done);
++                    return;
++                }
++                intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_BROWSER);
++            }
++        }
++        try {
++            if (intent != null) {
++                mActivity.startActivityForResult(intent, REQUEST_DEFAULT_BROWSER);
++            } else {
++                mActivity.startActivity(new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS));
++            }
++        } catch (RuntimeException e) {
++            mActivity.startActivity(new Intent(Settings.ACTION_SETTINGS));
++        }
++    }
++
++    private @Nullable TemplateUrlService templateUrlService() {
++        try {
++            return TemplateUrlServiceFactory.getForProfile(mProfile);
++        } catch (RuntimeException e) {
++            Log.e(TAG, "No search engine service", e);
++            return null;
++        }
++    }
++
++    private void updateSearchEngine() {
++        TemplateUrlService service = templateUrlService();
++        if (service == null) return;
++        service.runWhenLoaded(
++                () -> {
++                    TemplateUrl current = service.getDefaultSearchEngineTemplateUrl();
++                    if (current != null && mSearchValue != null) {
++                        mSearchValue.setText(current.getShortName());
++                    }
++                });
++        if (!service.isLoaded()) service.load();
++    }
++
++    private void chooseSearchEngine() {
++        TemplateUrlService service = templateUrlService();
++        if (service == null || !service.isLoaded() || service.isDefaultSearchManaged()) return;
++        // Every engine stays available; this only picks the default.
++        List<TemplateUrl> engines = service.getTemplateUrls();
++        if (engines.isEmpty()) return;
++        TemplateUrl current = service.getDefaultSearchEngineTemplateUrl();
++        String[] names = new String[engines.size()];
++        int checked = -1;
++        for (int i = 0; i < engines.size(); i++) {
++            TemplateUrl engine = engines.get(i);
++            names[i] = engine.getShortName();
++            if (current != null && engine.getKeyword().equals(current.getKeyword())) checked = i;
++        }
++        new AlertDialog.Builder(mActivity, R.style.ThemeOverlay_BrowserUI_AlertDialog)
++                .setTitle(R.string.search_engine_settings)
++                .setSingleChoiceItems(
++                        names,
++                        checked,
++                        (dialog, which) -> {
++                            service.setSearchEngine(engines.get(which).getKeyword());
++                            if (mSearchValue != null) mSearchValue.setText(names[which]);
++                            dialog.dismiss();
++                        })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
++    private void chooseColor() {
++        Integer current = AccentColorPreference.getAccentColor();
++        String[] names = new String[PRESET_NAMES.length];
++        int checked = current == null ? 0 : -1;
++        for (int i = 0; i < PRESET_NAMES.length; i++) {
++            names[i] = mActivity.getString(PRESET_NAMES[i]);
++            if (current != null && i > 0 && PRESET_COLORS[i] == current) checked = i;
++        }
++        new AlertDialog.Builder(mActivity, R.style.ThemeOverlay_BrowserUI_AlertDialog)
++                .setTitle(R.string.inway_setup_color)
++                .setSingleChoiceItems(
++                        names,
++                        checked,
++                        (dialog, which) -> {
++                            var editor = ContextUtils.getAppSharedPreferences().edit();
++                            if (which == 0) {
++                                editor.remove(AccentColorPreference.PREF_ACCENT_COLOR);
++                            } else {
++                                editor.putInt(
++                                        AccentColorPreference.PREF_ACCENT_COLOR,
++                                        PRESET_COLORS[which]);
++                            }
++                            editor.apply();
++                            if (mColorValue != null) mColorValue.setText(names[which]);
++                            updateStartButton();
++                            dialog.dismiss();
++                        })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    private void addAiKey(TextView value) {
++        SummarizePageDialog.showProviderSettings(
++                mActivity, () -> value.setText(R.string.inway_setup_done));
++    }
++}
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index 6efbe92fa..e4496416b 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -531,6 +531,41 @@ For more settings that use data to improve your Chrome experience, go to <ph nam
+         Other services
+       </message>
+ 
++      <!-- inway: first launch setup -->
++      <message name="IDS_INWAY_SETUP_TITLE" desc="Brand name shown in large type on the first launch screen.">
++        inway.
++      </message>
++      <message name="IDS_INWAY_SETUP_TAGLINE" desc="Tagline on the first launch screen.">
++        Fast, private browsing.
++      </message>
++      <message name="IDS_INWAY_SETUP_DEFAULT_BROWSER" desc="First launch row that makes this app the default browser. [CHAR_LIMIT=40]">
++        Make default browser
++      </message>
++      <message name="IDS_INWAY_SETUP_SET" desc="Action label on a first launch row. [CHAR_LIMIT=16]">
++        Set
++      </message>
++      <message name="IDS_INWAY_SETUP_CHOOSE" desc="Action label on a first launch row. [CHAR_LIMIT=16]">
++        Choose
++      </message>
++      <message name="IDS_INWAY_SETUP_COLOR" desc="First launch row that picks the accent color. [CHAR_LIMIT=40]">
++        Pick a color
++      </message>
++      <message name="IDS_INWAY_SETUP_AI_KEY" desc="First launch row that opens the AI provider and API key settings. [CHAR_LIMIT=40]">
++        Add your AI key
++      </message>
++      <message name="IDS_INWAY_SETUP_OPTIONAL" desc="Subtitle saying a first launch step is optional. [CHAR_LIMIT=32]">
++        Optional
++      </message>
++      <message name="IDS_INWAY_SETUP_ADD" desc="Action label on a first launch row. [CHAR_LIMIT=16]">
++        Add
++      </message>
++      <message name="IDS_INWAY_SETUP_DONE" desc="Shown on a first launch row after the step is complete. [CHAR_LIMIT=16]">
++        Done
++      </message>
++      <message name="IDS_INWAY_SETUP_START" desc="Button that closes the first launch screen. [CHAR_LIMIT=32]">
++        Start browsing
++      </message>
++
+       <!-- Search engine settings -->
+       <message name="IDS_SEARCH_ENGINE_SETTINGS" desc="Title for Search Engine settings. [CHAR_LIMIT=32]">
+         Search engine

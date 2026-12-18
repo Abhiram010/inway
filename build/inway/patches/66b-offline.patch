@@ -1,0 +1,90 @@
+diff --git a/components/neterror/resources/neterror.css b/components/neterror/resources/neterror.css
+index dbdbeac15..3e45660bf 100644
+--- a/components/neterror/resources/neterror.css
++++ b/components/neterror/resources/neterror.css
+@@ -701,3 +701,85 @@ html[dir='rtl'].offline .icon-offline {
+     display: none;
+   }
+ }
++
++/* inway: offline page restyle (illustration instead of the dino game). */
++html.offline,
++html.offline body {
++  background-color: #000;
++  color: #f4f4f4;
++}
++
++html.offline .interstitial-wrapper {
++  color: #f4f4f4;
++  padding-top: 72px;
++}
++
++html.offline #main-content {
++  display: flex;
++  flex-direction: column;
++}
++
++html.offline #main-message {
++  order: -1;
++}
++
++html.offline #main-message h1 {
++  color: #f4f4f4;
++  font-size: 34px;
++  font-weight: 700;
++  letter-spacing: -0.02em;
++  line-height: 1.15;
++  margin: 0 0 10px;
++}
++
++html.offline #main-message,
++html.offline #suggestions-list,
++html.offline .error-code {
++  color: #98989f;
++  font-size: 17px;
++  line-height: 1.45;
++}
++
++html.offline .error-code {
++  font-size: 13px;
++}
++
++html.offline .icon.icon-offline {
++  content: url("%3Csvg xmlns='http://www.w3.org/2000/svg' width='342' height='380' viewBox='0 0 342 380' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='171' cy='190' r='150' fill='%230F0F10'/%3E%3Ccircle cx='72' cy='92' r='26' fill='%23E5E5EA'/%3E%3Ccircle cx='84' cy='83' r='24' fill='%230F0F10'/%3E%3Cpath d='M140 60h.01M285 210h.01M50 200h.01M180 110h.01M300 80h.01M118 150h.01' stroke='%238E8E93' stroke-width='4'/%3E%3Cpath d='M21 298q68-58 150-40t150 40q-38 44-150 44t-150-44z' fill='%231C1C1E'/%3E%3Cg stroke='%23F4F4F4' stroke-width='3'%3E%3Crect x='112' y='200' width='76' height='62' rx='22' fill='%232C2C2E'/%3E%3Cpath d='M127 262v18h-9M173 262v18h9M112 232q-22 6-24 30M188 222q24-6 34-34M150 200v-18'/%3E%3Cpath d='M137 245q13-8 26 0' fill='none'/%3E%3C/g%3E%3Ccircle cx='135' cy='224' r='6' fill='%23F4F4F4'/%3E%3Ccircle cx='165' cy='224' r='6' fill='%23F4F4F4'/%3E%3Ccircle cx='150' cy='176' r='6' fill='%2364A8FF'/%3E%3Cpath d='M262 135q4 22-14 26t-12 22' stroke='%238E8E93' stroke-width='2'/%3E%3Cellipse cx='262' cy='94' rx='32' ry='38' fill='%2364A8FF'/%3E%3Cpath d='M256 132h12l-6 6z' fill='%2364A8FF'/%3E%3Cpath d='M246 90q16-13 32 0M253 100q9-7 18 0M262 109h.01' stroke='%23000000' stroke-width='4'/%3E%3C/svg%3E");
++  display: block;
++  height: auto;
++  margin: 16px auto;
++  max-width: 100%;
++  transform: none;
++  width: 342px;
++}
++
++html.offline .runner-container,
++html.offline .controller,
++html.offline .runner-canvas,
++html.offline #offline-instruction {
++  display: none;
++}
++
++html.offline #reload-button {
++  background: #f4f4f4;
++  border: 0;
++  border-radius: 14px;
++  box-shadow: none;
++  color: #000;
++  font-size: 17px;
++  font-weight: 600;
++  height: 50px;
++  min-width: 100%;
++  padding: 0;
++  text-transform: none;
++}
++
++html.offline #details-button {
++  color: #98989f;
++}
++
++html.offline .nav-wrapper,
++html.offline #control-buttons {
++  background: #000;
++}

@@ -1,0 +1,110 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/spaces/SpacesDialog.java b/chrome/android/java/src/org/chromium/chrome/browser/spaces/SpacesDialog.java
+index c438afb76..771d567fb 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/spaces/SpacesDialog.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/spaces/SpacesDialog.java
+@@ -37,6 +37,7 @@ import org.chromium.base.Token;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+ import org.chromium.chrome.R;
++import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tab.TabLaunchType;
+ import org.chromium.chrome.browser.tabmodel.TabClosureParams;
+@@ -44,6 +45,8 @@ import org.chromium.chrome.browser.tabmodel.TabGroupMergeNotificationType;
+ import org.chromium.chrome.browser.tabmodel.TabModel;
+ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+ import org.chromium.chrome.browser.tabmodel.TabModelUtils;
++import org.chromium.chrome.browser.ui.favicon.FaviconHelper;
++import org.chromium.url.GURL;
+ 
+ import java.util.ArrayList;
+ import java.util.Collections;
+@@ -80,6 +83,8 @@ public final class SpacesDialog {
+     private final Dialog mDialog;
+     private final LinearLayout mContent;
+     private final @Nullable Tab mOpenerTab;
++    private final FaviconHelper mFaviconHelper = new FaviconHelper();
++    private boolean mDestroyed;
+ 
+     private SpacesDialog(Activity activity, TabModelSelector selector) {
+         mActivity = activity;
+@@ -97,6 +102,11 @@ public final class SpacesDialog {
+                 new FrameLayout.LayoutParams(
+                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+         mDialog.setContentView(scroll);
++        mDialog.setOnDismissListener(
++                d -> {
++                    mDestroyed = true;
++                    mFaviconHelper.destroy();
++                });
+     }
+ 
+     /** Shows the spaces screen for the current tab model. */
+@@ -467,9 +477,14 @@ public final class SpacesDialog {
+             LinearLayout cell = new LinearLayout(mActivity);
+             cell.setOrientation(LinearLayout.VERTICAL);
+             cell.setGravity(Gravity.CENTER_HORIZONTAL);
+-            TextView icon = text(isAdd ? "+" : initial(label), 22, TEXT);
+-            icon.setGravity(Gravity.CENTER);
+-            icon.setBackground(rounded(TILE, 14));
++            View icon =
++                    iconView(
++                            isAdd ? "+" : initial(label),
++                            isAdd ? null : new GURL(favorites.get(i)[0]),
++                            22,
++                            TILE,
++                            14,
++                            32);
+             cell.addView(icon, new LinearLayout.LayoutParams(dp(60), dp(60)));
+             TextView name = text(label, 12, SECONDARY);
+             name.setSingleLine(true);
+@@ -507,9 +522,7 @@ public final class SpacesDialog {
+         row.setPadding(dp(16), 0, dp(8), 0);
+         row.setMinimumHeight(dp(44));
+         String label = TextUtils.isEmpty(tab.getTitle()) ? tab.getUrl().getSpec() : tab.getTitle();
+-        TextView icon = text(initial(label), 13, TEXT);
+-        icon.setGravity(Gravity.CENTER);
+-        icon.setBackground(rounded(ICON, 7));
++        View icon = iconView(initial(label), tab.getUrl(), 13, ICON, 7, 18);
+         row.addView(icon, new LinearLayout.LayoutParams(dp(28), dp(28)));
+         TextView name = text(label, 16, TEXT);
+         name.setSingleLine(true);
+@@ -775,6 +788,38 @@ public final class SpacesDialog {
+         return trimmed.substring(0, trimmed.offsetByCodePoints(0, 1)).toUpperCase(Locale.ROOT);
+     }
+ 
++    /** A letter tile that shows the site's favicon from the local favicon database if any. */
++    private View iconView(
++            String letter, @Nullable GURL url, int textSp, int background, int radiusDp,
++            int faviconDp) {
++        FrameLayout frame = new FrameLayout(mActivity);
++        frame.setBackground(rounded(background, radiusDp));
++        TextView text = text(letter, textSp, TEXT);
++        text.setGravity(Gravity.CENTER);
++        frame.addView(
++                text,
++                new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        Profile profile = model().getProfile();
++        if (url == null || !url.isValid() || profile == null) return frame;
++        ImageView image = new ImageView(mActivity);
++        image.setVisibility(View.GONE);
++        frame.addView(
++                image, new FrameLayout.LayoutParams(dp(faviconDp), dp(faviconDp), Gravity.CENTER));
++        mFaviconHelper.getLocalFaviconImageForURL(
++                profile,
++                url,
++                dp(faviconDp),
++                /* fallbackToHost= */ true,
++                (bitmap, iconUrl) -> {
++                    if (bitmap == null || mDestroyed) return;
++                    image.setImageBitmap(bitmap);
++                    image.setVisibility(View.VISIBLE);
++                    text.setVisibility(View.GONE);
++                });
++        return frame;
++    }
++
+     private TextView header(String label) {
+         TextView header = text(label, 13, SECONDARY);
+         LinearLayout.LayoutParams params = matchWrap();

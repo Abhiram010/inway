@@ -1,0 +1,827 @@
+diff --git a/chrome/android/chrome_java_resources.gni b/chrome/android/chrome_java_resources.gni
+index 448fb54cd..42d123a69 100644
+--- a/chrome/android/chrome_java_resources.gni
++++ b/chrome/android/chrome_java_resources.gni
+@@ -331,6 +331,9 @@ chrome_java_resources = [
+   "java/res/drawable/ic_group_24dp.xml",
+   "java/res/drawable/ic_image_descriptions.xml",
+   "java/res/drawable/ic_incognito_reauth_promo_icon.xml",
++  "java/res/drawable/ic_inway_split_close.xml",
++  "java/res/drawable/ic_inway_split_swap.xml",
++  "java/res/drawable/ic_inway_split_view.xml",
+   "java/res/drawable/ic_library_add_24dp.xml",
+   "java/res/drawable/ic_manage_search_16dp.xml",
+   "java/res/drawable/ic_minimize.xml",
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index bfb8eebcf..8743be94d 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1134,6 +1134,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/signin/WebSigninRedirectCoordinatorSupplier.java",
+   "java/src/org/chromium/chrome/browser/site_settings/ChromeSiteSettingsDelegate.java",
+   "java/src/org/chromium/chrome/browser/site_settings/ManageSpaceActivity.java",
++  "java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java",
+   "java/src/org/chromium/chrome/browser/status_indicator/StatusIndicatorCoordinator.java",
+   "java/src/org/chromium/chrome/browser/status_indicator/StatusIndicatorMediator.java",
+   "java/src/org/chromium/chrome/browser/status_indicator/StatusIndicatorProperties.java",
+diff --git a/chrome/android/java/res/drawable/ic_inway_split_close.xml b/chrome/android/java/res/drawable/ic_inway_split_close.xml
+new file mode 100644
+index 000000000..e1527cd4e
+--- /dev/null
++++ b/chrome/android/java/res/drawable/ic_inway_split_close.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright 2026 The Chromium Authors
++     Use of this source code is governed by a BSD-style license that can be
++     found in the LICENSE file. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="18dp"
++    android:height="18dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:pathData="M6,6l12,12M18,6L6,18"
++        android:strokeColor="#F4F4F4"
++        android:strokeWidth="1.8"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++</vector>
+diff --git a/chrome/android/java/res/drawable/ic_inway_split_swap.xml b/chrome/android/java/res/drawable/ic_inway_split_swap.xml
+new file mode 100644
+index 000000000..8a0b48008
+--- /dev/null
++++ b/chrome/android/java/res/drawable/ic_inway_split_swap.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright 2026 The Chromium Authors
++     Use of this source code is governed by a BSD-style license that can be
++     found in the LICENSE file. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="18dp"
++    android:height="18dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:pathData="M7,4v16m-3,-3l3,3 3,-3M17,20V4m-3,3l3,-3 3,3"
++        android:strokeColor="#F4F4F4"
++        android:strokeWidth="1.8"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++</vector>
+diff --git a/chrome/android/java/res/drawable/ic_inway_split_view.xml b/chrome/android/java/res/drawable/ic_inway_split_view.xml
+new file mode 100644
+index 000000000..f519774e5
+--- /dev/null
++++ b/chrome/android/java/res/drawable/ic_inway_split_view.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright 2026 The Chromium Authors
++     Use of this source code is governed by a BSD-style license that can be
++     found in the LICENSE file. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?attr/colorControlNormal">
++    <path
++        android:pathData="M6,3h12a2,2 0,0 1,2 2v14a2,2 0,0 1,-2 2H6a2,2 0,0 1,-2 -2V5a2,2 0,0 1,2 -2zM4,12h16"
++        android:strokeColor="#FFFFFF"
++        android:strokeWidth="1.8"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++</vector>
+diff --git a/chrome/android/java/res/values/ids.xml b/chrome/android/java/res/values/ids.xml
+index a32df0cb4..f33a05218 100644
+--- a/chrome/android/java/res/values/ids.xml
++++ b/chrome/android/java/res/values/ids.xml
+@@ -89,6 +89,8 @@ found in the LICENSE file.
+     <item type="id" name="contextmenu_ask_gemini" />
+     <item type="id" name="contextmenu_direct_share_link" />
+     <item type="id" name="contextmenu_open_in_ephemeral_tab" />
++    <item type="id" name="contextmenu_inway_open_in_split_view" />
++    <item type="id" name="split_view_menu_id" />
+     <item type="id" name="contextmenu_open_in_incognito_tab" />
+     <item type="id" name="contextmenu_open_in_incognito_window" />
+     <item type="id" name="contextmenu_open_in_new_tab" />
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuItem.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuItem.java
+index 4509f1de1..30aa4a4bd 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuItem.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuItem.java
+@@ -92,7 +92,8 @@ class ChromeContextMenuItem {
+         Item.TRANSLATE,
+         Item.CREATE_QR_CODE,
+         Item.ASK_GEMINI,
+-        Item.FOLLOW_LINK
++        Item.FOLLOW_LINK,
++        Item.OPEN_IN_SPLIT_VIEW
+     })
+     @Retention(RetentionPolicy.SOURCE)
+     public @interface Item {
+@@ -162,8 +163,10 @@ class ChromeContextMenuItem {
+         int CREATE_QR_CODE = 52;
+         int ASK_GEMINI = 53;
+         int FOLLOW_LINK = 54;
++        // inway: open the link in the lower half of split view.
++        int OPEN_IN_SPLIT_VIEW = 55;
+         // ALWAYS UPDATE!
+-        int NUM_ENTRIES = 55;
++        int NUM_ENTRIES = 56;
+     }
+ 
+     /** Mapping from {@link Item} to the ID found in the ids.xml. */
+@@ -223,6 +226,7 @@ class ChromeContextMenuItem {
+         R.id.contextmenu_create_qr_code, // Item.CREATE_QR_CODE
+         R.id.contextmenu_ask_gemini, // Item.ASK_GEMINI
+         R.id.contextmenu_open_in_tab, // Item.FOLLOW_LINK
++        R.id.contextmenu_inway_open_in_split_view, // Item.OPEN_IN_SPLIT_VIEW
+     };
+ 
+     /** Mapping from {@link Item} to the ID of the string that describes the action of the item. */
+@@ -282,6 +286,7 @@ class ChromeContextMenuItem {
+         R.string.contextmenu_create_qr_code, // Item.CREATE_QR_CODE
+         R.string.glic_button_entrypoint_ask_gemini_label, // Item.ASK_GEMINI
+         R.string.contextmenu_open_in_tab, // Item.FOLLOW_LINK
++        R.string.contextmenu_inway_open_in_split_view, // Item.OPEN_IN_SPLIT_VIEW
+     };
+ 
+     /**
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+index 051f954bf..07d14a0a0 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+@@ -54,6 +54,7 @@ import org.chromium.chrome.browser.devtools.DevToolsWindowAndroid;
+ import org.chromium.chrome.browser.download.DownloadUtils;
+ import org.chromium.chrome.browser.enterprise.util.DataProtectionBridge;
+ import org.chromium.chrome.browser.ephemeraltab.EphemeralTabCoordinator;
++import org.chromium.chrome.browser.split.SplitViewCoordinator;
+ import org.chromium.chrome.browser.feature_engagement.TrackerFactory;
+ import org.chromium.chrome.browser.firstrun.FirstRunStatus;
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+@@ -666,6 +667,10 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
+                             && !shouldOpenIncognitoAsWindow()) {
+                         linkGroup.add(createListItem(Item.OPEN_IN_INCOGNITO_TAB));
+                     }
++                    // inway: open the link in the lower half of split view.
++                    if (SplitViewCoordinator.canOpenIn(mContext)) {
++                        linkGroup.add(createListItem(Item.OPEN_IN_SPLIT_VIEW));
++                    }
+                     if (MultiWindowUtils.isLinkNavigationToNewWindowSupported()) {
+                         ListItem openInNewWindowItem =
+                                 createManagedListItem(Item.OPEN_IN_NEW_WINDOW, isIncognitoForced);
+@@ -1429,6 +1434,8 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
+                     mParams.getReferrer(),
+                     mItemDelegate.isIncognito(),
+                     /* preferNew= */ true);
++        } else if (itemId == R.id.contextmenu_inway_open_in_split_view) {
++            SplitViewCoordinator.openUrlIn(mContext, mParams.getUrl().getSpec());
+         } else if (itemId == R.id.contextmenu_open_in_ephemeral_tab) {
+             recordContextMenuSelection(ContextMenuUma.Action.OPEN_IN_EPHEMERAL_TAB);
+             mItemDelegate.onOpenInEphemeralTab(mParams.getUrl(), mParams.getLinkText());
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
+new file mode 100644
+index 000000000..03164b8fb
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
+@@ -0,0 +1,444 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++package org.chromium.chrome.browser.split;
++
++import android.app.Activity;
++import android.content.Context;
++import android.content.res.Resources;
++import android.graphics.Color;
++import android.graphics.drawable.GradientDrawable;
++import android.os.Handler;
++import android.os.Looper;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.MotionEvent;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.FrameLayout;
++import android.widget.ImageButton;
++import android.widget.LinearLayout;
++
++import java.util.Collections;
++import java.util.Map;
++import java.util.Set;
++import java.util.WeakHashMap;
++import java.util.function.Supplier;
++
++import androidx.coordinatorlayout.widget.CoordinatorLayout;
++
++import org.chromium.base.ContextUtils;
++import org.chromium.base.version_info.VersionInfo;
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.R;
++import org.chromium.chrome.browser.ActivityTabProvider;
++import org.chromium.chrome.browser.browser_controls.BottomControlsLayer;
++import org.chromium.chrome.browser.browser_controls.BottomControlsStacker;
++import org.chromium.chrome.browser.browser_controls.BottomControlsStacker.LayerScrollBehavior;
++import org.chromium.chrome.browser.browser_controls.BottomControlsStacker.LayerType;
++import org.chromium.chrome.browser.browser_controls.BottomControlsStacker.LayerVisibility;
++import org.chromium.chrome.browser.content.WebContentsFactory;
++import org.chromium.chrome.browser.layouts.LayoutStateProvider;
++import org.chromium.chrome.browser.layouts.LayoutStateProvider.LayoutStateObserver;
++import org.chromium.chrome.browser.layouts.LayoutType;
++import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.chrome.browser.tabmodel.TabModel;
++import org.chromium.chrome.browser.tabmodel.TabModelSelector;
++import org.chromium.components.embedder_support.view.ContentView;
++import org.chromium.components.thinwebview.ThinWebView;
++import org.chromium.components.thinwebview.ThinWebViewAttachParams;
++import org.chromium.components.thinwebview.ThinWebViewConstraints;
++import org.chromium.components.thinwebview.ThinWebViewFactory;
++import org.chromium.content_public.browser.LoadUrlParams;
++import org.chromium.content_public.browser.WebContents;
++import org.chromium.ui.base.ViewAndroidDelegate;
++import org.chromium.ui.base.WindowAndroid;
++import org.chromium.url.GURL;
++
++/**
++ * inway: split view. The current tab stays in the top half; a second page is shown in the bottom
++ * half in its own WebContents. The bottom half is a bottom-controls layer, so the top tab's
++ * viewport shrinks to the space above it. A small pill on the divider swaps the two pages or
++ * closes the split; after the first touch it fades to a handle.
++ */
++@NullMarked
++public class SplitViewCoordinator implements BottomControlsLayer, LayoutStateObserver {
++    private static final int DIVIDER_COLOR = Color.BLACK;
++    private static final int PILL_COLOR = 0xFF2C2C2E;
++    private static final int HANDLE_COLOR = 0xFF636366;
++    private static final long CONTROLS_TIMEOUT_MS = 4000;
++
++    // Activities that currently show a split, so the app menu can offer "Close split view".
++    private static final Set<Context> sShowingIn =
++            Collections.newSetFromMap(new WeakHashMap<>());
++    private static final Map<Activity, Supplier<SplitViewCoordinator>> sFactories =
++            new WeakHashMap<>();
++
++    private final Activity mActivity;
++    private final WindowAndroid mWindowAndroid;
++    private final BottomControlsStacker mStacker;
++    private final ActivityTabProvider mTabProvider;
++    private final @Nullable TabModelSelector mTabModelSelector;
++    private final @Nullable LayoutStateProvider mLayoutStateProvider;
++    private final Handler mHandler = new Handler(Looper.getMainLooper());
++    private final Runnable mHideControls = () -> setControlsVisible(false);
++
++    private @Nullable FrameLayout mPane;
++    private @Nullable View mPill;
++    private @Nullable View mHandle;
++    private @Nullable WebContents mWebContents;
++    private @Nullable ThinWebView mThinWebView;
++    private int mHeight;
++    private boolean mShowing;
++
++    public SplitViewCoordinator(
++            Activity activity,
++            WindowAndroid windowAndroid,
++            BottomControlsStacker stacker,
++            ActivityTabProvider tabProvider,
++            @Nullable TabModelSelector tabModelSelector,
++            @Nullable LayoutStateProvider layoutStateProvider) {
++        mActivity = activity;
++        mWindowAndroid = windowAndroid;
++        mStacker = stacker;
++        mTabProvider = tabProvider;
++        mTabModelSelector = tabModelSelector;
++        mLayoutStateProvider = layoutStateProvider;
++        if (mLayoutStateProvider != null) mLayoutStateProvider.addObserver(this);
++    }
++
++    public boolean isShowing() {
++        return mShowing;
++    }
++
++    /** Whether a split is open in the activity of {@code context}. */
++    public static boolean isShowingIn(Context context) {
++        Activity activity = ContextUtils.activityFromContext(context);
++        return activity != null && sShowingIn.contains(activity);
++    }
++
++    /** Registers how to get the split view of a tabbed activity, for the long-press menu. */
++    public static void registerFactory(Activity activity, Supplier<SplitViewCoordinator> factory) {
++        sFactories.put(activity, factory);
++    }
++
++    public static void unregisterFactory(Activity activity) {
++        sFactories.remove(activity);
++    }
++
++    /** Whether links in {@code context} can be opened in split view. */
++    public static boolean canOpenIn(Context context) {
++        Activity activity = ContextUtils.activityFromContext(context);
++        return activity != null && sFactories.containsKey(activity);
++    }
++
++    /** Opens {@code url} in the lower half of split view in the activity of {@code context}. */
++    public static void openUrlIn(Context context, String url) {
++        Activity activity = ContextUtils.activityFromContext(context);
++        Supplier<SplitViewCoordinator> factory =
++                activity != null ? sFactories.get(activity) : null;
++        if (factory == null) return;
++        SplitViewCoordinator split = factory.get();
++        Tab tab = split.mTabProvider.get();
++        if (tab != null) split.open(tab, url);
++    }
++
++    /** Toggles the split. When opening, the bottom half shows the most recently used other tab. */
++    public void toggle() {
++        if (mShowing) {
++            close();
++            return;
++        }
++        Tab tab = mTabProvider.get();
++        if (tab == null) return;
++        String url = pickOtherTabUrl(tab);
++        open(tab, url != null ? url : tab.getUrl().getSpec());
++    }
++
++    /** Opens the split with {@code url} in the bottom half, or loads it there if already open. */
++    public void open(Tab tab, String url) {
++        if (mShowing && mWebContents != null) {
++            mWebContents.getNavigationController().loadUrl(new LoadUrlParams(url));
++            return;
++        }
++        ViewGroup coordinator = mActivity.findViewById(R.id.coordinator);
++        if (coordinator == null || coordinator.getHeight() == 0) return;
++
++        int topControls = mStacker.getBrowserControls().getTopControlsHeight();
++        int otherBottom = Math.max(0, mStacker.getTotalHeight());
++        mHeight = Math.max(dp(160), (coordinator.getHeight() - topControls - otherBottom) / 2);
++
++        WebContents webContents =
++                WebContentsFactory.createWebContents(
++                        tab.getProfile(), /* initiallyHidden= */ false, false);
++        ContentView contentView = ContentView.createContentView(mActivity, webContents);
++        webContents.setDelegates(
++                VersionInfo.getProductVersion(),
++                ViewAndroidDelegate.createBasicDelegate(contentView),
++                contentView,
++                mWindowAndroid,
++                WebContents.createDefaultInternalsHolder());
++        ThinWebView thinWebView =
++                ThinWebViewFactory.create(
++                        mActivity, new ThinWebViewConstraints(), mWindowAndroid);
++        thinWebView.attachWebContents(
++                webContents, contentView, new ThinWebViewAttachParams.Builder().build());
++        mWebContents = webContents;
++        mThinWebView = thinWebView;
++
++        FrameLayout pane = buildPane(thinWebView.getView());
++        FrameLayout.LayoutParams lp =
++                new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, mHeight, Gravity.BOTTOM);
++        View bottomContainer = coordinator.findViewById(R.id.bottom_container);
++        int index = bottomContainer != null ? coordinator.indexOfChild(bottomContainer) : -1;
++        // CoordinatorLayout converts the layout params; gravity is kept.
++        if (index >= 0) {
++            coordinator.addView(pane, index, toCoordinatorParams(lp));
++        } else {
++            coordinator.addView(pane, toCoordinatorParams(lp));
++        }
++        mPane = pane;
++        updatePaneVisibility();
++
++        mShowing = true;
++        sShowingIn.add(mActivity);
++        mStacker.addLayer(this);
++        mStacker.requestLayerUpdate(false);
++
++        webContents.getNavigationController().loadUrl(new LoadUrlParams(url));
++        setControlsVisible(true);
++    }
++
++    /** Closes the split and frees the bottom page. */
++    public void close() {
++        if (!mShowing) return;
++        mShowing = false;
++        sShowingIn.remove(mActivity);
++        mHandler.removeCallbacks(mHideControls);
++        mStacker.requestLayerUpdate(false);
++        mStacker.removeLayer(this);
++        if (mPane != null && mPane.getParent() instanceof ViewGroup parent) {
++            parent.removeView(mPane);
++        }
++        mPane = null;
++        mPill = null;
++        mHandle = null;
++        if (mThinWebView != null) mThinWebView.destroy();
++        mThinWebView = null;
++        if (mWebContents != null) mWebContents.destroy();
++        mWebContents = null;
++    }
++
++    /** Swaps the pages of the top tab and the bottom half. */
++    private void swap() {
++        Tab tab = mTabProvider.get();
++        WebContents bottom = mWebContents;
++        if (tab == null || bottom == null || tab.isNativePage()) return;
++        GURL topUrl = tab.getUrl();
++        GURL bottomUrl = bottom.getLastCommittedUrl();
++        if (bottomUrl.isEmpty() || !bottomUrl.isValid()) bottomUrl = bottom.getVisibleUrl();
++        if (!bottomUrl.isEmpty()) tab.loadUrl(new LoadUrlParams(bottomUrl.getSpec()));
++        if (!topUrl.isEmpty()) {
++            bottom.getNavigationController().loadUrl(new LoadUrlParams(topUrl.getSpec()));
++        }
++    }
++
++    public void destroy() {
++        close();
++        if (mLayoutStateProvider != null) mLayoutStateProvider.removeObserver(this);
++    }
++
++    private @Nullable String pickOtherTabUrl(Tab current) {
++        if (mTabModelSelector == null) return null;
++        TabModel model = mTabModelSelector.getCurrentModel();
++        @Nullable Tab best = null;
++        for (int i = 0; i < model.getCount(); i++) {
++            Tab t = model.getTabAt(i);
++            if (t == null || t == current || t.isNativePage()) continue;
++            GURL u = t.getUrl();
++            if (u.isEmpty() || !u.isValid()) continue;
++            String scheme = u.getScheme();
++            if (!"http".equals(scheme) && !"https".equals(scheme)) continue;
++            if (best == null || t.getTimestampMillis() > best.getTimestampMillis()) best = t;
++        }
++        return best != null ? best.getUrl().getSpec() : null;
++    }
++
++    private FrameLayout buildPane(View web) {
++        int dividerHeight = dp(8);
++        FrameLayout pane =
++                new FrameLayout(mActivity) {
++                    @Override
++                    public boolean dispatchTouchEvent(MotionEvent ev) {
++                        if (ev.getActionMasked() == MotionEvent.ACTION_DOWN
++                                && mPill != null
++                                && mPill.getVisibility() == View.VISIBLE
++                                && ev.getY() > dividerHeight + dp(44)) {
++                            setControlsVisible(false);
++                        }
++                        return super.dispatchTouchEvent(ev);
++                    }
++                };
++        pane.setBackgroundColor(DIVIDER_COLOR);
++
++        FrameLayout.LayoutParams webLp =
++                new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
++        webLp.topMargin = dividerHeight;
++        pane.addView(web, webLp);
++
++        // Idle handle on the divider; tapping it brings the controls back.
++        FrameLayout handle = new FrameLayout(mActivity);
++        View bar = new View(mActivity);
++        GradientDrawable barBg = new GradientDrawable();
++        barBg.setColor(HANDLE_COLOR);
++        barBg.setCornerRadius(dp(2));
++        bar.setBackground(barBg);
++        handle.addView(bar, new FrameLayout.LayoutParams(dp(36), dp(4), Gravity.CENTER));
++        handle.setContentDescription(
++                mActivity.getString(R.string.inway_split_view_show_controls));
++        handle.setOnClickListener(v -> setControlsVisible(true));
++        pane.addView(
++                handle,
++                new FrameLayout.LayoutParams(
++                        dp(80), dividerHeight, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
++        mHandle = handle;
++
++        // Controls pill: swap and close.
++        LinearLayout pill = new LinearLayout(mActivity);
++        pill.setOrientation(LinearLayout.HORIZONTAL);
++        pill.setPadding(dp(6), 0, dp(6), 0);
++        GradientDrawable pillBg = new GradientDrawable();
++        pillBg.setColor(PILL_COLOR);
++        pillBg.setCornerRadius(dp(22));
++        pill.setBackground(pillBg);
++        pill.setElevation(dp(2));
++        pill.addView(
++                makeButton(
++                        R.drawable.ic_inway_split_swap,
++                        R.string.inway_split_view_swap,
++                        v -> {
++                            swap();
++                            restartControlsTimeout();
++                        }));
++        pill.addView(
++                makeButton(
++                        R.drawable.ic_inway_split_close,
++                        R.string.inway_split_view_close,
++                        v -> close()));
++        FrameLayout.LayoutParams pillLp =
++                new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.WRAP_CONTENT,
++                        dp(44),
++                        Gravity.TOP | Gravity.CENTER_HORIZONTAL);
++        pillLp.topMargin = dp(2);
++        pane.addView(pill, pillLp);
++        mPill = pill;
++        return pane;
++    }
++
++    private ImageButton makeButton(int icon, int description, View.OnClickListener listener) {
++        ImageButton button = new ImageButton(mActivity);
++        button.setImageResource(icon);
++        button.setContentDescription(mActivity.getString(description));
++        TypedValue outValue = new TypedValue();
++        mActivity
++                .getTheme()
++                .resolveAttribute(
++                        android.R.attr.selectableItemBackgroundBorderless, outValue, true);
++        button.setBackgroundResource(outValue.resourceId);
++        button.setOnClickListener(listener);
++        button.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
++        return button;
++    }
++
++    private void setControlsVisible(boolean visible) {
++        mHandler.removeCallbacks(mHideControls);
++        if (mPill == null || mHandle == null) return;
++        mPill.animate().cancel();
++        if (visible) {
++            mPill.setAlpha(0f);
++            mPill.setVisibility(View.VISIBLE);
++            mPill.animate().alpha(1f).setDuration(150).start();
++            mHandle.setVisibility(View.INVISIBLE);
++            restartControlsTimeout();
++        } else {
++            View pill = mPill;
++            pill.animate()
++                    .alpha(0f)
++                    .setDuration(150)
++                    .withEndAction(() -> pill.setVisibility(View.GONE))
++                    .start();
++            mHandle.setVisibility(View.VISIBLE);
++        }
++    }
++
++    private void restartControlsTimeout() {
++        mHandler.removeCallbacks(mHideControls);
++        mHandler.postDelayed(mHideControls, CONTROLS_TIMEOUT_MS);
++    }
++
++    private static ViewGroup.LayoutParams toCoordinatorParams(FrameLayout.LayoutParams lp) {
++        CoordinatorLayout.LayoutParams clp =
++                new CoordinatorLayout.LayoutParams(
++                        lp.width, lp.height);
++        clp.gravity = lp.gravity;
++        return clp;
++    }
++
++    private void updatePaneVisibility() {
++        if (mPane == null) return;
++        boolean browsing =
++                mLayoutStateProvider == null
++                        || mLayoutStateProvider.getActiveLayoutType() == LayoutType.BROWSING
++                        || mLayoutStateProvider.getActiveLayoutType() == LayoutType.NONE;
++        mPane.setVisibility(browsing ? View.VISIBLE : View.GONE);
++    }
++
++    private int dp(int value) {
++        Resources res = mActivity.getResources();
++        return Math.round(value * res.getDisplayMetrics().density);
++    }
++
++    // LayoutStateObserver
++
++    @Override
++    public void onStartedShowing(@LayoutType int layoutType) {
++        if (mPane != null && layoutType != LayoutType.BROWSING) mPane.setVisibility(View.GONE);
++    }
++
++    @Override
++    public void onFinishedShowing(@LayoutType int layoutType) {
++        updatePaneVisibility();
++    }
++
++    // BottomControlsLayer
++
++    @Override
++    public @LayerType int getType() {
++        return LayerType.SPLIT_VIEW;
++    }
++
++    @Override
++    public @LayerScrollBehavior int getScrollBehavior() {
++        return LayerScrollBehavior.NEVER_SCROLL_OFF;
++    }
++
++    @Override
++    public int getHeight() {
++        return mHeight;
++    }
++
++    @Override
++    public @LayerVisibility int getLayerVisibility() {
++        return mShowing ? LayerVisibility.VISIBLE : LayerVisibility.HIDDEN;
++    }
++
++    @Override
++    public void onBrowserControlsOffsetUpdate(int layerYOffset) {
++        if (mPane != null) mPane.setTranslationY(layerYOffset);
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+index d21465298..ca264f9d6 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -61,6 +61,7 @@ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.readaloud.ReadAloudController;
+ import org.chromium.chrome.browser.recent_tabs.ForeignSessionHelper;
+ import org.chromium.chrome.browser.share.ShareUtils;
++import org.chromium.chrome.browser.split.SplitViewCoordinator;
+ import org.chromium.chrome.browser.supervised_user.SupervisedUserServiceBridge;
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+@@ -531,6 +532,9 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+             modelList.add(buildMoreToolsItem(currentTab));
+         }
+ 
++        // inway: Split view (two pages, one above the other).
++        maybeAddSplitViewItem(modelList, currentTab);
++
+         // Open with ...
+         if (shouldShowOpenWithItem(currentTab)) {
+             modelList.add(buildOpenWithItem(currentTab, shouldShowIconBeforeItem));
+@@ -755,6 +759,9 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+             modelList.add(buildMoreToolsItem(currentTab));
+         }
+ 
++        // inway: Split view (two pages, one above the other).
++        maybeAddSplitViewItem(modelList, currentTab);
++
+         // Open with ...
+         if (shouldShowOpenWithItem(currentTab)) {
+             modelList.add(buildOpenWithItem(currentTab, shouldShowIconBeforeItem));
+@@ -1642,6 +1649,26 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         return shouldShowIconRow;
+     }
+ 
++    private void maybeAddSplitViewItem(
++            MVCListAdapter.ModelList modelList, @Nullable Tab currentTab) {
++        boolean showing = SplitViewCoordinator.isShowingIn(mContext);
++        if (!showing && (currentTab == null || currentTab.isNativePage())) return;
++        modelList.add(
++                new ListItem(
++                        AppMenuHandler.AppMenuItemType.STANDARD,
++                        AppMenuItemUtils.buildModelForStandardMenuItem(
++                                mContext,
++                                getAppMenuItemTheme(),
++                                R.id.split_view_menu_id,
++                                showing
++                                        ? R.string.menu_inway_close_split_view
++                                        : R.string.menu_inway_split_view,
++                                shouldShowIconBeforeItem()
++                                        ? R.drawable.ic_inway_split_view
++                                        : Resources.ID_NULL,
++                                isMenuIconAtStart())));
++    }
++
+     private boolean shouldShowFindInPageItem(@Nullable Tab currentTab) {
+         return currentTab != null
+                 && (shouldShowWebContentsDependentMenuItem(currentTab)
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
+index 0a7de0b93..3cb905197 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ui/RootUiCoordinator.java
+@@ -71,6 +71,7 @@ import org.chromium.chrome.browser.bookmarks.BookmarkModel;
+ import org.chromium.chrome.browser.bookmarks.TabBookmarker;
+ import org.chromium.chrome.browser.browser_controls.BottomControlsLayer;
+ import org.chromium.chrome.browser.browser_controls.BottomControlsStacker;
++import org.chromium.chrome.browser.split.SplitViewCoordinator;
+ import org.chromium.chrome.browser.browser_controls.BrowserControlsStateProvider;
+ import org.chromium.chrome.browser.browser_controls.BrowserControlsUtils;
+ import org.chromium.chrome.browser.browser_controls.TopControlsStacker;
+@@ -442,6 +443,8 @@ public class RootUiCoordinator
+     protected @Nullable EdgeToEdgeControllerCreator mEdgeToEdgeControllerCreator;
+     protected final BottomControlsStacker mBottomControlsStacker;
+     protected final TopControlsStacker mTopControlsStacker;
++    // inway: split view, created on first use.
++    private @Nullable SplitViewCoordinator mSplitViewCoordinator;
+     protected final @Nullable TopControlsLockCoordinator mTopControlsLockCoordinator;
+     protected final NonNullObservableSupplier<Integer> mOverviewColorSupplier;
+     private @Nullable ContextualSearchObserver mReadAloudContextualSearchObserver;
+@@ -650,6 +653,8 @@ public class RootUiCoordinator
+                 savedIncognitoReauthPending || persistedIncognitoReauthPending;
+ 
+         mMenuOrKeyboardActionController.registerMenuOrKeyboardActionHandler(this);
++        // inway: lets the long-press menu open links in split view.
++        SplitViewCoordinator.registerFactory(mActivity, this::getOrCreateSplitViewCoordinator);
+ 
+         mBookmarkAllTabsHandler =
+                 new BookmarkAllTabsHandler(
+@@ -957,6 +962,11 @@ public class RootUiCoordinator
+         //  other than the mActivity. If the nulling calls are not necessary, we can remove them.
+         mCallbackController.destroy();
+         mMenuOrKeyboardActionController.unregisterMenuOrKeyboardActionHandler(this);
++        SplitViewCoordinator.unregisterFactory(mActivity);
++        if (mSplitViewCoordinator != null) {
++            mSplitViewCoordinator.destroy();
++            mSplitViewCoordinator = null;
++        }
+         if (mBookmarkAllTabsHandler != null) {
+             mMenuOrKeyboardActionController.unregisterMenuOrKeyboardActionHandler(
+                     mBookmarkAllTabsHandler);
+@@ -1886,10 +1896,28 @@ public class RootUiCoordinator
+         shareDelegate.share(tab, shareDirectly, ShareOrigin.OVERFLOW_MENU);
+     }
+ 
++    private SplitViewCoordinator getOrCreateSplitViewCoordinator() {
++        if (mSplitViewCoordinator == null) {
++            mSplitViewCoordinator =
++                    new SplitViewCoordinator(
++                            mActivity,
++                            mWindowAndroid,
++                            mBottomControlsStacker,
++                            mActivityTabProvider,
++                            mTabModelSelectorSupplier.get(),
++                            mLayoutStateProvider);
++        }
++        return mSplitViewCoordinator;
++    }
++
+     // MenuOrKeyboardActionHandler implementation
+ 
+     @Override
+     public boolean handleMenuOrKeyboardAction(int id, boolean fromMenu) {
++        if (id == R.id.split_view_menu_id) {
++            getOrCreateSplitViewCoordinator().toggle();
++            return true;
++        }
+         if (id == R.id.show_menu && mAppMenuCoordinator != null) {
+             mAppMenuCoordinator.showAppMenuForKeyboardEvent();
+             return true;
+diff --git a/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/BottomControlsStacker.java b/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/BottomControlsStacker.java
+index f148a3535..faacc9152 100644
+--- a/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/BottomControlsStacker.java
++++ b/chrome/browser/browser_controls/android/java/src/org/chromium/chrome/browser/browser_controls/BottomControlsStacker.java
+@@ -54,6 +54,7 @@ public class BottomControlsStacker implements BrowserControlsStateProvider.Obser
+         LayerType.BOTTOM_CHIN,
+         LayerType.BOTTOM_SHEET,
+         LayerType.BOTTOM_APP_BAR,
++        LayerType.SPLIT_VIEW,
+         LayerType.TEST_BOTTOM_LAYER
+     })
+     public @interface LayerType {
+@@ -69,6 +70,8 @@ public class BottomControlsStacker implements BrowserControlsStateProvider.Obser
+         // content up in PEEK state.
+         int BOTTOM_SHEET = 6;
+         int BOTTOM_APP_BAR = 7;
++        // inway: the lower page of split view.
++        int SPLIT_VIEW = 8;
+ 
+         // Layer that's used for testing.
+         int TEST_BOTTOM_LAYER = 100;
+@@ -127,6 +130,7 @@ public class BottomControlsStacker implements BrowserControlsStateProvider.Obser
+     private static final @LayerType int[] STACK_ORDER =
+             new int[] {
+                 LayerType.BOTTOM_SHEET,
++                LayerType.SPLIT_VIEW,
+                 LayerType.PROGRESS_BAR,
+                 LayerType.READ_ALOUD_PLAYER,
+                 LayerType.TABSTRIP_TOOLBAR,
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index bf247b603..1fce6273d 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -2986,6 +2986,24 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_MENU_PRINT" desc="Menu item for printing the current page. [CHAR_LIMIT=27]">
+         Print…
+       </message>
++      <message name="IDS_MENU_INWAY_SPLIT_VIEW" desc="Menu item that shows two pages at once, one above the other. [CHAR_LIMIT=27]">
++        Split view
++      </message>
++      <message name="IDS_MENU_INWAY_CLOSE_SPLIT_VIEW" desc="Menu item that closes split view. [CHAR_LIMIT=27]">
++        Close split view
++      </message>
++      <message name="IDS_INWAY_SPLIT_VIEW_SWAP" desc="Accessibility label of the button that swaps the two pages in split view.">
++        Swap panes
++      </message>
++      <message name="IDS_INWAY_SPLIT_VIEW_CLOSE" desc="Accessibility label of the button that closes split view.">
++        Close split view
++      </message>
++      <message name="IDS_CONTEXTMENU_INWAY_OPEN_IN_SPLIT_VIEW" desc="Context menu item that opens the link in the lower half of split view. [CHAR_LIMIT=30]">
++        Open in split view
++      </message>
++      <message name="IDS_INWAY_SPLIT_VIEW_SHOW_CONTROLS" desc="Accessibility label of the handle that shows the split view controls.">
++        Show split view controls
++      </message>
+       <message name="IDS_MENU_SHARE_PAGE" desc="Menu item for sharing the current page. [CHAR_LIMIT=27]">
+         Share…
+       </message>
+@@ -3227,7 +3245,7 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+         Open in Incognito tab
+       </message>
+       <message name="IDS_CONTEXTMENU_OPEN_IN_EPHEMERAL_TAB" desc="Context-sensitive menu item to open a quick preview of the selected linked page.   Note that 'preview' is a verb, not a noun. We're also labeling it *New* to draw attention to it when first released. The selected link will open in an overlay panel on top of the current tab which will go away easily too. [CHAR_LIMIT=30]">
+-        Preview page <ph name="BEGIN_NEW">&lt;new&gt;</ph>New<ph name="END_NEW">&lt;/new&gt;</ph>
++        Peek <ph name="BEGIN_NEW">&lt;new&gt;</ph>New<ph name="END_NEW">&lt;/new&gt;</ph>
+       </message>
+       <message name="IDS_CONTEXTMENU_READ_LATER" desc="Context sensitive menu item for marking a link to be read later. We're also labeling it *New* to draw attention to it when first released. [CHAR_LIMIT=30]">
+         Add to reading list <ph name="BEGIN_NEW">&lt;new&gt;</ph>New<ph name="END_NEW">&lt;/new&gt;</ph>

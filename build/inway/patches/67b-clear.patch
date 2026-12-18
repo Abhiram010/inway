@@ -1,0 +1,56 @@
+diff --git a/chrome/browser/quick_delete/android/java/src/org/chromium/chrome/browser/quick_delete/QuickDeleteDialogDelegate.java b/chrome/browser/quick_delete/android/java/src/org/chromium/chrome/browser/quick_delete/QuickDeleteDialogDelegate.java
+index 143e3a7c0..f45702919 100644
+--- a/chrome/browser/quick_delete/android/java/src/org/chromium/chrome/browser/quick_delete/QuickDeleteDialogDelegate.java
++++ b/chrome/browser/quick_delete/android/java/src/org/chromium/chrome/browser/quick_delete/QuickDeleteDialogDelegate.java
+@@ -5,7 +5,6 @@
+ package org.chromium.chrome.browser.quick_delete;
+ 
+ import static org.chromium.build.NullUtil.assumeNonNull;
+-import static org.chromium.chrome.browser.browsing_data.TimePeriodUtils.getTimePeriodSpinnerOptions;
+ 
+ import android.content.Context;
+ import android.text.SpannableString;
+@@ -114,8 +113,8 @@ class QuickDeleteDialogDelegate {
+ 
+         mCurrentTimePeriodOption =
+                 new TimePeriodSpinnerOption(
+-                        TimePeriod.LAST_15_MINUTES,
+-                        mContext.getString(R.string.clear_browsing_data_tab_period_15_minutes));
++                        TimePeriod.LAST_HOUR,
++                        mContext.getString(R.string.clear_browsing_data_tab_period_hour));
+     }
+ 
+     /** A method to create the dialog attributes for the quick delete dialog. */
+@@ -159,7 +158,18 @@ class QuickDeleteDialogDelegate {
+      *                           dialog.
+      */
+     private void updateSpinner(Spinner quickDeleteSpinner) {
+-        TimePeriodSpinnerOption[] options = getTimePeriodSpinnerOptions(mContext);
++        // inway: one simple choice of range.
++        TimePeriodSpinnerOption[] options = {
++            new TimePeriodSpinnerOption(
++                    TimePeriod.LAST_HOUR,
++                    mContext.getString(R.string.clear_browsing_data_tab_period_hour)),
++            new TimePeriodSpinnerOption(
++                    TimePeriod.LAST_DAY,
++                    mContext.getString(R.string.clear_browsing_data_tab_period_24_hours)),
++            new TimePeriodSpinnerOption(
++                    TimePeriod.ALL_TIME,
++                    mContext.getString(R.string.clear_browsing_data_tab_period_everything))
++        };
+         ArrayAdapter<TimePeriodSpinnerOption> adapter =
+                 new ArrayAdapter<>(mContext, android.R.layout.simple_spinner_item, options) {
+ 
+@@ -198,10 +208,9 @@ class QuickDeleteDialogDelegate {
+                     public void onNothingSelected(AdapterView<?> adapterView) {
+                         // Revert back to default time.
+                         String message =
+-                                mContext.getString(
+-                                        R.string.clear_browsing_data_tab_period_15_minutes);
++                                mContext.getString(R.string.clear_browsing_data_tab_period_hour);
+                         mCurrentTimePeriodOption =
+-                                new TimePeriodSpinnerOption(TimePeriod.LAST_15_MINUTES, message);
++                                new TimePeriodSpinnerOption(TimePeriod.LAST_HOUR, message);
+                     }
+                 });
+     }

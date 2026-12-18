@@ -1,0 +1,36 @@
+diff --git a/chrome/browser/ui/android/omnibox/java/res/layout/omnibox_basic_suggestion.xml b/chrome/browser/ui/android/omnibox/java/res/layout/omnibox_basic_suggestion.xml
+index 813236e22..a151aec1d 100644
+--- a/chrome/browser/ui/android/omnibox/java/res/layout/omnibox_basic_suggestion.xml
++++ b/chrome/browser/ui/android/omnibox/java/res/layout/omnibox_basic_suggestion.xml
+@@ -17,6 +17,7 @@ found in the LICENSE file.
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:textAppearance="@style/TextAppearance.TextLarge.Primary"
++        android:textSize="@dimen/inway_suggestion_title_text_size"
+         app:leading="@dimen/text_size_large_leading"
+         android:maxLines="1"
+         android:ellipsize="end"
+diff --git a/chrome/browser/ui/android/omnibox/java/res/values/dimens.xml b/chrome/browser/ui/android/omnibox/java/res/values/dimens.xml
+index 674d0d1a5..2f4ad975e 100644
+--- a/chrome/browser/ui/android/omnibox/java/res/values/dimens.xml
++++ b/chrome/browser/ui/android/omnibox/java/res/values/dimens.xml
+@@ -112,7 +112,9 @@ found in the LICENSE file.
+     <dimen name="omnibox_suggestion_header_padding_start">24dp</dimen>
+     <dimen name="omnibox_suggestion_header_padding_start_desktop">20dp</dimen>
+     <dimen name="omnibox_suggestion_header_height">40dp</dimen>
+-    <dimen name="omnibox_suggestion_content_height">56dp</dimen>
++    <!-- inway: calmer, iOS-like suggestion rows (52dp tall, 17sp titles). -->
++    <dimen name="omnibox_suggestion_content_height">52dp</dimen>
++    <dimen name="inway_suggestion_title_text_size">17sp</dimen>
+     <dimen name="omnibox_suggestion_content_height_desktop">48dp</dimen>
+     <dimen name="omnibox_suggestion_content_height_desktop_multiline">
+         56dp
+@@ -163,7 +165,7 @@ found in the LICENSE file.
+         @dimen/omnibox_suggestion_dropdown_side_spacing
+     </dimen>
+     <dimen name="omnibox_suggestion_end_padding_no_action_button">12dp</dimen>
+-    <dimen name="omnibox_suggestion_bg_round_corner_radius">16dp</dimen>
++    <dimen name="omnibox_suggestion_bg_round_corner_radius">20dp</dimen>
+     <dimen name="omnibox_suggestion_popover_shift">4dp</dimen>
+     <dimen name="omnibox_suggestion_side_spacing_smallest">8dp</dimen>
+     <dimen name="omnibox_suggestion_dropdown_side_spacing">0dp</dimen>

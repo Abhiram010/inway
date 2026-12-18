@@ -1,0 +1,46 @@
+diff --git a/chrome/android/java/res/xml/main_preferences.xml b/chrome/android/java/res/xml/main_preferences.xml
+index a2e29e6c4..2842ac7a1 100644
+--- a/chrome/android/java/res/xml/main_preferences.xml
++++ b/chrome/android/java/res/xml/main_preferences.xml
+@@ -143,6 +143,12 @@
+         android:key="downloads"
+         android:order="29"
+         android:title="@string/menu_downloads"/>
++    <!-- inway: AI provider for Summarize page and Ask AI. Opens a dialog. -->
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
++        android:key="ai_provider"
++        android:order="29"
++        android:title="@string/ai_provider_title"
++        android:summary="@string/ai_provider_subtitle"/>
+     <Preference
+         android:fragment="org.chromium.chrome.browser.tracing.settings.DeveloperSettings"
+         android:key="developer"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+index 8248dbc47..e591862b7 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/settings/MainSettings.java
+@@ -63,6 +63,7 @@ import org.chromium.chrome.browser.signin.SigninAndHistorySyncActivityLauncherIm
+ import org.chromium.chrome.browser.signin.services.IdentityServicesProvider;
+ import org.chromium.chrome.browser.signin.services.ProfileDataCache;
+ import org.chromium.chrome.browser.signin.services.SigninManager;
++import org.chromium.chrome.browser.summarize.SummarizePageDialog;
+ import org.chromium.chrome.browser.sync.SyncServiceFactory;
+ import org.chromium.chrome.browser.sync.settings.ManageSyncSettings;
+ import org.chromium.chrome.browser.sync.settings.SignInPreference;
+@@ -356,6 +357,16 @@ public class MainSettings extends ChromeBaseSettingsFragment
+ 
+         SettingsUtils.addPreferencesFromResource(this, R.xml.main_preferences);
+ 
++        // inway: AI provider for Summarize page and Ask AI in find in page.
++        Preference aiProvider = findPreference("ai_provider");
++        if (aiProvider != null) {
++            aiProvider.setOnPreferenceClickListener(
++                    (_) -> {
++                        SummarizePageDialog.showProviderSettings(requireActivity(), null);
++                        return true;
++                    });
++        }
++
+         IdentityManager identityManager =
+                 IdentityServicesProvider.get().getIdentityManager(getProfile());
+         assert identityManager != null;

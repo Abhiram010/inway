@@ -83,6 +83,10 @@ runs:
       run: |
         cd "$WORK/chromium/src"
         bash "$WORK/cromite/build/inway/customize.sh"
+        for p in "$WORK"/cromite/build/inway/patches/*.patch; do
+          echo "inway: applying $(basename "$p")"
+          git apply --3way "$p"
+        done
 
     - name: List Google addresses left in the source
       if: inputs.audit == 'true'

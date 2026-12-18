@@ -1,5 +1,5 @@
 diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
-index 50bf7c08d..4fae2d5c8 100644
+index bfb8eebcf..cd6e62385 100644
 --- a/chrome/android/chrome_java_sources.gni
 +++ b/chrome/android/chrome_java_sources.gni
 @@ -719,6 +719,7 @@ chrome_java_sources = [
@@ -98,7 +98,7 @@ index 378fc97c3..70af8ffeb 100644
      }
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
 new file mode 100644
-index 000000000..93725c784
+index 000000000..487b44c0e
 --- /dev/null
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
 @@ -0,0 +1,168 @@
@@ -193,7 +193,7 @@ index 000000000..93725c784
 +        // with the soft keyboard, so only enable on S+.
 +        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 +                && !DeviceInfo.isAutomotive()
-+                && !DeviceInfo.isDesktop()
++                && !DeviceInfo.isDesktopCromite()
 +                && !DeviceInfo.isTV()
 +                && !DeviceInfo.isXr();
 +    }
@@ -271,7 +271,7 @@ index 000000000..93725c784
 +    }
 +}
 diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
-index a7b76f094..fd6ead5e6 100644
+index bf247b603..6c6860917 100644
 --- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
 +++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
 @@ -1176,6 +1176,12 @@ For more settings that use data to improve your Chrome experience, go to <ph nam

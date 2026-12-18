@@ -1,0 +1,434 @@
+diff --git a/chrome/android/chrome_java_resources.gni b/chrome/android/chrome_java_resources.gni
+index 42d123a69..e58663b03 100644
+--- a/chrome/android/chrome_java_resources.gni
++++ b/chrome/android/chrome_java_resources.gni
+@@ -331,6 +331,8 @@ chrome_java_resources = [
+   "java/res/drawable/ic_group_24dp.xml",
+   "java/res/drawable/ic_image_descriptions.xml",
+   "java/res/drawable/ic_incognito_reauth_promo_icon.xml",
++  "java/res/drawable/ic_inway_menu_lines.xml",
++  "java/res/drawable/ic_inway_read_mode.xml",
+   "java/res/drawable/ic_inway_split_close.xml",
+   "java/res/drawable/ic_inway_split_swap.xml",
+   "java/res/drawable/ic_inway_split_view.xml",
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index 52b575ba1..55d9278cb 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -1286,6 +1286,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/tasks/HomeSurfaceTracker.java",
+   "java/src/org/chromium/chrome/browser/tasks/ReturnToChromeUtil.java",
+   "java/src/org/chromium/chrome/browser/toolbar/AppThemeColorProvider.java",
++  "java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java",
+   "java/src/org/chromium/chrome/browser/toolbar/ToolbarButtonInProductHelpController.java",
+   "java/src/org/chromium/chrome/browser/toolbar/ToolbarIphController.java",
+   "java/src/org/chromium/chrome/browser/toolbar/ToolbarManager.java",
+diff --git a/chrome/android/java/res/drawable/ic_inway_menu_lines.xml b/chrome/android/java/res/drawable/ic_inway_menu_lines.xml
+new file mode 100644
+index 000000000..171da9c28
+--- /dev/null
++++ b/chrome/android/java/res/drawable/ic_inway_menu_lines.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright 2026 The Chromium Authors
++     Use of this source code is governed by a BSD-style license that can be
++     found in the LICENSE file. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?attr/colorControlNormal">
++    <path
++        android:pathData="M4,7h16M4,12h16M4,17h16"
++        android:strokeColor="#FFFFFF"
++        android:strokeWidth="1.8"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++</vector>
+diff --git a/chrome/android/java/res/drawable/ic_inway_read_mode.xml b/chrome/android/java/res/drawable/ic_inway_read_mode.xml
+new file mode 100644
+index 000000000..00e4bb00a
+--- /dev/null
++++ b/chrome/android/java/res/drawable/ic_inway_read_mode.xml
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- Copyright 2026 The Chromium Authors
++     Use of this source code is governed by a BSD-style license that can be
++     found in the LICENSE file. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="20dp"
++    android:height="20dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24"
++    android:tint="?attr/colorControlNormal">
++    <path
++        android:pathData="M12,6c-2,-1.5 -5,-2 -8,-1.5v14c3,-0.5 6,0 8,1.5 2,-1.5 5,-2 8,-1.5v-14c-3,-0.5 -6,0 -8,1.5zM12,6v14"
++        android:strokeColor="#FFFFFF"
++        android:strokeWidth="1.8"
++        android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++</vector>
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 290439df1..0f231ad7b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -341,6 +341,7 @@ import org.chromium.chrome.browser.tasks.tab_management.TabsSettings;
+ import org.chromium.chrome.browser.tasks.tab_management.archived_tabs_auto_delete_promo.ArchivedTabsAutoDeletePromoManager;
+ import org.chromium.chrome.browser.tasks.tab_management.vertical_tabs.VerticalTabsActionDelegate;
+ import org.chromium.chrome.browser.tips.TipsNotificationsFeatureType;
++import org.chromium.chrome.browser.toolbar.InwayBarHandle;
+ import org.chromium.chrome.browser.toolbar.ToolbarIntentMetadata;
+ import org.chromium.chrome.browser.toolbar.ToolbarManager;
+ import org.chromium.chrome.browser.toolbar.extensions.ExtensionsToolbarCoordinator;
+@@ -1689,6 +1690,14 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             new ImmersiveBrowsingController(
+                     this, getLifecycleDispatcher(), getFullscreenManager());
+ 
++            // inway: pull handle on the bar (second row, swipe for new tab / last tab).
++            InwayBarHandle.attach(
++                    this,
++                    getLifecycleDispatcher(),
++                    getActivityTabProvider(),
++                    getTabModelSelector(),
++                    id -> onMenuOrKeyboardAction(id, /* fromMenu= */ true, null, null));
++
+             TabbedStartupWindowPolicyDelegate.getInstance()
+                     .initializeWithNative(UserPrefs.get(profile));
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+new file mode 100644
+index 000000000..202017049
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+@@ -0,0 +1,309 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++package org.chromium.chrome.browser.toolbar;
++
++import android.app.Activity;
++import android.content.Context;
++import android.content.res.ColorStateList;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
++import android.graphics.RectF;
++import android.graphics.drawable.ColorDrawable;
++import android.graphics.drawable.GradientDrawable;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.MotionEvent;
++import android.view.View;
++import android.view.ViewGroup;
++import android.view.ViewParent;
++import android.widget.FrameLayout;
++import android.widget.LinearLayout;
++import android.widget.PopupWindow;
++import android.widget.TextView;
++
++import androidx.annotation.DrawableRes;
++import androidx.annotation.StringRes;
++import androidx.core.graphics.ColorUtils;
++
++import org.chromium.base.Callback;
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.R;
++import org.chromium.chrome.browser.ActivityTabProvider;
++import org.chromium.chrome.browser.appearance.settings.AccentColorPreference;
++import org.chromium.chrome.browser.lifecycle.ActivityLifecycleDispatcher;
++import org.chromium.chrome.browser.lifecycle.DestroyObserver;
++import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.chrome.browser.tab.TabSelectionType;
++import org.chromium.chrome.browser.tabmodel.TabModelSelector;
++import org.chromium.chrome.browser.tabmodel.TabModelUtils;
++import org.chromium.components.browser_ui.styles.SemanticColorUtils;
++
++/**
++ * inway: a pull handle on the browser bar. Pulling it away from the screen edge (or tapping it)
++ * shows a second row with Read mode and Menu; a sideways swipe on it opens a new tab (left) or
++ * returns to the last used tab (right).
++ */
++@NullMarked
++public class InwayBarHandle implements DestroyObserver {
++    private final Activity mActivity;
++    private final ActivityLifecycleDispatcher mLifecycleDispatcher;
++    private final ActivityTabProvider mActivityTabProvider;
++    private final TabModelSelector mTabModelSelector;
++    private final Callback<Integer> mMenuAction;
++    private final ViewGroup mToolbar;
++    private final HandleView mHandle;
++    private final Callback<@Nullable Tab> mTabCallback = this::onActivityTabChanged;
++    private @Nullable PopupWindow mPopup;
++    private int mCurrentTabId = Tab.INVALID_TAB_ID;
++    private int mLastTabId = Tab.INVALID_TAB_ID;
++
++    /** Attaches the handle to the toolbar of {@code activity}, if it has one. */
++    public static void attach(
++            Activity activity,
++            ActivityLifecycleDispatcher lifecycleDispatcher,
++            ActivityTabProvider activityTabProvider,
++            TabModelSelector tabModelSelector,
++            Callback<Integer> menuAction) {
++        View toolbar = activity.findViewById(R.id.toolbar);
++        if (!(toolbar instanceof FrameLayout)) return;
++        new InwayBarHandle(
++                activity,
++                lifecycleDispatcher,
++                activityTabProvider,
++                tabModelSelector,
++                menuAction,
++                (ViewGroup) toolbar);
++    }
++
++    private InwayBarHandle(
++            Activity activity,
++            ActivityLifecycleDispatcher lifecycleDispatcher,
++            ActivityTabProvider activityTabProvider,
++            TabModelSelector tabModelSelector,
++            Callback<Integer> menuAction,
++            ViewGroup toolbar) {
++        mActivity = activity;
++        mLifecycleDispatcher = lifecycleDispatcher;
++        mActivityTabProvider = activityTabProvider;
++        mTabModelSelector = tabModelSelector;
++        mMenuAction = menuAction;
++        mToolbar = toolbar;
++
++        mHandle = new HandleView(activity);
++        mHandle.setContentDescription(activity.getString(R.string.inway_bar_handle_description));
++        FrameLayout.LayoutParams lp =
++                new FrameLayout.LayoutParams(dp(96), dp(14), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
++        mToolbar.addView(mHandle, lp);
++
++        mActivityTabProvider.asObservable().addSyncObserverAndCallIfNonNull(mTabCallback);
++        mLifecycleDispatcher.register(this);
++    }
++
++    @Override
++    public void onDestroy() {
++        dismissRow();
++        mActivityTabProvider.asObservable().removeObserver(mTabCallback);
++        mLifecycleDispatcher.unregister(this);
++        mToolbar.removeView(mHandle);
++    }
++
++    private void onActivityTabChanged(@Nullable Tab tab) {
++        if (tab == null) return;
++        int id = tab.getId();
++        if (id == mCurrentTabId) return;
++        mLastTabId = mCurrentTabId;
++        mCurrentTabId = id;
++    }
++
++    private int dp(float value) {
++        return Math.round(
++                TypedValue.applyDimension(
++                        TypedValue.COMPLEX_UNIT_DIP,
++                        value,
++                        mActivity.getResources().getDisplayMetrics()));
++    }
++
++    /** Whether the bar sits in the lower half of the window (bottom toolbar). */
++    private boolean isBarAtBottom() {
++        int[] loc = new int[2];
++        mToolbar.getLocationInWindow(loc);
++        View root = mToolbar.getRootView();
++        return loc[1] + mToolbar.getHeight() / 2 > root.getHeight() / 2;
++    }
++
++    private void onHandleGesture(float dx, float dy) {
++        int slop = dp(20);
++        if (Math.abs(dy) > slop && Math.abs(dy) >= Math.abs(dx)) {
++            // Pulling away from the screen edge opens the row, pushing back closes it.
++            boolean open = isBarAtBottom() ? dy < 0 : dy > 0;
++            if (open) {
++                showRow();
++            } else {
++                dismissRow();
++            }
++        } else if (Math.abs(dx) > slop) {
++            dismissRow();
++            if (dx < 0) {
++                mMenuAction.onResult(R.id.new_tab_menu_id);
++            } else {
++                switchToLastTab();
++            }
++        } else {
++            if (mPopup != null && mPopup.isShowing()) {
++                dismissRow();
++            } else {
++                showRow();
++            }
++        }
++    }
++
++    private void switchToLastTab() {
++        if (mLastTabId == Tab.INVALID_TAB_ID
++                || mTabModelSelector.getModelForTabId(mLastTabId) == null) {
++            return;
++        }
++        TabModelUtils.selectTabById(mTabModelSelector, mLastTabId, TabSelectionType.FROM_USER);
++    }
++
++    private void dismissRow() {
++        if (mPopup != null) {
++            mPopup.dismiss();
++            mPopup = null;
++        }
++    }
++
++    private void showRow() {
++        if (mPopup != null && mPopup.isShowing()) return;
++        if (!mToolbar.isAttachedToWindow() || mToolbar.getWidth() == 0) return;
++        Context context = mActivity;
++        boolean atBottom = isBarAtBottom();
++
++        LinearLayout row = new LinearLayout(context);
++        row.setOrientation(LinearLayout.HORIZONTAL);
++        int pad = dp(12);
++        row.setPadding(pad, atBottom ? pad : dp(6), pad, atBottom ? dp(6) : pad);
++        GradientDrawable bg = new GradientDrawable();
++        bg.setColor(SemanticColorUtils.getColorSurfaceContainer(context));
++        float r = dp(20);
++        bg.setCornerRadii(
++                atBottom
++                        ? new float[] {r, r, r, r, 0, 0, 0, 0}
++                        : new float[] {0, 0, 0, 0, r, r, r, r});
++        row.setBackground(bg);
++        row.setElevation(dp(8));
++
++        row.addView(
++                makeButton(
++                        context,
++                        R.drawable.ic_inway_read_mode,
++                        R.string.inway_bar_read_mode,
++                        R.id.reader_mode_menu_id));
++        View gap = new View(context);
++        row.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
++        row.addView(
++                makeButton(
++                        context,
++                        R.drawable.ic_inway_menu_lines,
++                        R.string.inway_bar_menu,
++                        R.id.show_menu));
++
++        PopupWindow popup =
++                new PopupWindow(
++                        row, mToolbar.getWidth(), ViewGroup.LayoutParams.WRAP_CONTENT, true);
++        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
++        popup.setOutsideTouchable(true);
++        popup.setAnimationStyle(android.R.style.Animation_Dialog);
++        popup.setOnDismissListener(
++                () -> {
++                    if (mPopup == popup) mPopup = null;
++                });
++        mPopup = popup;
++
++        row.measure(
++                View.MeasureSpec.makeMeasureSpec(mToolbar.getWidth(), View.MeasureSpec.EXACTLY),
++                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
++        int[] loc = new int[2];
++        mToolbar.getLocationInWindow(loc);
++        int y = atBottom ? loc[1] - row.getMeasuredHeight() : loc[1] + mToolbar.getHeight();
++        popup.showAtLocation(mToolbar, Gravity.NO_GRAVITY, loc[0], y);
++    }
++
++    private View makeButton(Context context, @DrawableRes int icon, @StringRes int label, int id) {
++        TextView button = new TextView(context);
++        button.setText(label);
++        button.setGravity(Gravity.CENTER);
++        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
++        int textColor = SemanticColorUtils.getDefaultTextColor(context);
++        button.setTextColor(textColor);
++        button.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0);
++        Integer accent = AccentColorPreference.getAccentColor();
++        button.setCompoundDrawableTintList(
++                ColorStateList.valueOf(
++                        accent != null ? accent : SemanticColorUtils.getDefaultIconColor(context)));
++        button.setCompoundDrawablePadding(dp(8));
++        button.setPadding(dp(16), 0, dp(16), 0);
++        GradientDrawable bg = new GradientDrawable();
++        bg.setCornerRadius(dp(12));
++        bg.setColor(SemanticColorUtils.getColorSurfaceContainerHighest(context));
++        button.setBackground(bg);
++        button.setOnClickListener(
++                v -> {
++                    dismissRow();
++                    mMenuAction.onResult(id);
++                });
++        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
++        button.setLayoutParams(lp);
++        return button;
++    }
++
++    /** The small pill drawn at the top of the bar; it handles taps and swipes itself. */
++    private class HandleView extends View {
++        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final RectF mRect = new RectF();
++        private float mDownX;
++        private float mDownY;
++
++        HandleView(Context context) {
++            super(context);
++            int color = SemanticColorUtils.getDefaultIconColor(context);
++            mPaint.setColor(ColorUtils.setAlphaComponent(color, 0x80));
++            setClickable(true);
++            setFocusable(true);
++            setOnClickListener(v -> onHandleGesture(0, 0));
++        }
++
++        @Override
++        protected void onDraw(Canvas canvas) {
++            float w = dp(36);
++            float h = dp(4);
++            float left = (getWidth() - w) / 2f;
++            float top = dp(4);
++            mRect.set(left, top, left + w, top + h);
++            canvas.drawRoundRect(mRect, h / 2f, h / 2f, mPaint);
++        }
++
++        @Override
++        public boolean onTouchEvent(MotionEvent event) {
++            int action = event.getActionMasked();
++            if (action == MotionEvent.ACTION_DOWN) {
++                mDownX = event.getRawX();
++                mDownY = event.getRawY();
++                ViewParent parent = getParent();
++                if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
++            } else if (action == MotionEvent.ACTION_UP) {
++                float dx = event.getRawX() - mDownX;
++                float dy = event.getRawY() - mDownY;
++                if (Math.abs(dx) < dp(12) && Math.abs(dy) < dp(12)) {
++                    performClick();
++                } else {
++                    onHandleGesture(dx, dy);
++                }
++            }
++            return true;
++        }
++    }
++}
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index 6efbe92fa..afe27cc10 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -1176,6 +1176,16 @@ For more settings that use data to improve your Chrome experience, go to <ph nam
+       <message name="IDS_BOOKMARK_BAR_SETTING_SUBTITLE" desc="Subtitle hint for the bookmark bar setting.">
+         Hidden on narrow screens
+       </message>
++      <!-- inway: bar pull handle -->
++      <message name="IDS_INWAY_BAR_HANDLE_DESCRIPTION" desc="Accessibility label for the small handle on the browser bar. Tapping or pulling it shows more controls; swiping it sideways opens a new tab or the last tab.">
++        Show more controls
++      </message>
++      <message name="IDS_INWAY_BAR_READ_MODE" desc="Button in the browser bar's second row that shows the page in a simplified reading view. [CHAR_LIMIT=20]">
++        Read mode
++      </message>
++      <message name="IDS_INWAY_BAR_MENU" desc="Button in the browser bar's second row that opens the app menu. [CHAR_LIMIT=20]">
++        Menu
++      </message>
+       <message name="IDS_FULL_SCREEN_BROWSING_SETTING" desc="Title for the setting that hides the Android status and navigation bars while browsing.">
+         Full screen browsing
+       </message>

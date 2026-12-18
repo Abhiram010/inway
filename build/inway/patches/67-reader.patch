@@ -1,0 +1,295 @@
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index 52b575ba1..a28e763a9 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -616,6 +616,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/dom_distiller/DistilledPagePrefsView.java",
+   "java/src/org/chromium/chrome/browser/dom_distiller/DomDistillerServiceFactory.java",
+   "java/src/org/chromium/chrome/browser/dom_distiller/DomDistillerTabUtils.java",
++  "java/src/org/chromium/chrome/browser/dom_distiller/InwayReadStyle.java",
+   "java/src/org/chromium/chrome/browser/dom_distiller/DomDistillerUiUtils.java",
+   "java/src/org/chromium/chrome/browser/dom_distiller/ReaderModeActionRateLimiter.java",
+   "java/src/org/chromium/chrome/browser/dom_distiller/ReaderModeBottomSheetCoordinator.java",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/dom_distiller/DomDistillerUiUtils.java b/chrome/android/java/src/org/chromium/chrome/browser/dom_distiller/DomDistillerUiUtils.java
+index 87436b804..2438a2f63 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/dom_distiller/DomDistillerUiUtils.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/dom_distiller/DomDistillerUiUtils.java
+@@ -37,12 +37,14 @@ public final class DomDistillerUiUtils {
+         ReaderModeMetrics.reportReaderModePrefsOpened();
+         AlertDialog.Builder builder =
+                 new AlertDialog.Builder(activity, R.style.ThemeOverlay_BrowserUI_AlertDialog);
+-        builder.setView(
++        DistilledPagePrefsView prefsView =
+                 DistilledPagePrefsView.create(
+                         activity,
+                         DomDistillerServiceFactory.getForProfile(
+                                         Profile.fromWebContents(webContents))
+-                                .getDistilledPagePrefs()));
++                                .getDistilledPagePrefs());
++        InwayReadStyle.addControls(prefsView, () -> webContents);
++        builder.setView(prefsView);
+         builder.show();
+     }
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/dom_distiller/InwayReadStyle.java b/chrome/android/java/src/org/chromium/chrome/browser/dom_distiller/InwayReadStyle.java
+new file mode 100644
+index 000000000..137d467f9
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/dom_distiller/InwayReadStyle.java
+@@ -0,0 +1,165 @@
++// Copyright 2026 The inway Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++package org.chromium.chrome.browser.dom_distiller;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.graphics.Typeface;
++import android.view.Gravity;
++import android.widget.LinearLayout;
++import android.widget.TextView;
++
++import org.chromium.base.ContextUtils;
++import org.chromium.base.ThreadUtils;
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++import org.chromium.chrome.R;
++import org.chromium.content_public.browser.WebContents;
++
++import java.util.function.Supplier;
++
++/**
++ * inway: extra read mode controls (line spacing, column width, alignment). The values are kept in
++ * app preferences and applied to the distilled page as inline styles.
++ */
++@NullMarked
++public final class InwayReadStyle {
++    private static final String KEY_SPACING = "inway_read_spacing";
++    private static final String KEY_WIDTH = "inway_read_width";
++    private static final String KEY_ALIGN = "inway_read_align";
++
++    private static final String[] SPACING = {"1.4", "1.6", "1.9"};
++    private static final String[] WIDTH = {"30em", "40em", "100%"};
++    private static final String[] ALIGN = {"start", "justify"};
++
++    private InwayReadStyle() {}
++
++    private static SharedPreferences prefs() {
++        return ContextUtils.getAppSharedPreferences();
++    }
++
++    private static int get(String key, int def, int max) {
++        int v = prefs().getInt(key, def);
++        return v < 0 || v >= max ? def : v;
++    }
++
++    /** Applies the saved style to a distilled page now and once more after it settles. */
++    public static void apply(@Nullable WebContents webContents) {
++        applyNow(webContents);
++        ThreadUtils.postOnUiThreadDelayed(() -> applyNow(webContents), 1500);
++    }
++
++    private static void applyNow(@Nullable WebContents webContents) {
++        if (webContents == null || webContents.isDestroyed()) return;
++        if (!"chrome-distiller".equals(webContents.getLastCommittedUrl().getScheme())) return;
++        String line = SPACING[get(KEY_SPACING, 1, SPACING.length)];
++        String width = WIDTH[get(KEY_WIDTH, 1, WIDTH.length)];
++        String align = ALIGN[get(KEY_ALIGN, 0, ALIGN.length)];
++        String js =
++                "(function(){var c=document.getElementById('content');if(!c)return;"
++                        + "var a=document.querySelector('article')||c;"
++                        + "a.style.maxWidth='"
++                        + width
++                        + "';a.style.marginLeft='auto';a.style.marginRight='auto';"
++                        + "c.style.lineHeight='"
++                        + line
++                        + "';c.style.textAlign='"
++                        + align
++                        + "';var p=c.querySelectorAll('p,li,blockquote,div');"
++                        + "for(var i=0;i<p.length;i++){p[i].style.lineHeight='"
++                        + line
++                        + "';p[i].style.textAlign='"
++                        + align
++                        + "';}})();";
++        webContents.evaluateJavaScript(js, null);
++    }
++
++    /** Adds Spacing, Width and Align rows to a vertical prefs view. */
++    public static void addControls(
++            LinearLayout parent, Supplier<@Nullable WebContents> webContents) {
++        Context context = parent.getContext();
++        addRow(
++                parent,
++                context.getString(R.string.inway_read_spacing),
++                new int[] {
++                    R.string.inway_read_tight, R.string.inway_read_normal, R.string.inway_read_loose
++                },
++                KEY_SPACING,
++                1,
++                webContents);
++        addRow(
++                parent,
++                context.getString(R.string.inway_read_width),
++                new int[] {
++                    R.string.inway_read_narrow, R.string.inway_read_medium, R.string.inway_read_wide
++                },
++                KEY_WIDTH,
++                1,
++                webContents);
++        addRow(
++                parent,
++                context.getString(R.string.inway_read_align),
++                new int[] {R.string.inway_read_left, R.string.inway_read_justify},
++                KEY_ALIGN,
++                0,
++                webContents);
++    }
++
++    private static void addRow(
++            LinearLayout parent,
++            String title,
++            int[] names,
++            String key,
++            int def,
++            Supplier<@Nullable WebContents> webContents) {
++        Context context = parent.getContext();
++        float density = context.getResources().getDisplayMetrics().density;
++        LinearLayout row = new LinearLayout(context);
++        row.setOrientation(LinearLayout.HORIZONTAL);
++        row.setGravity(Gravity.CENTER_VERTICAL);
++        int pad = (int) (8 * density);
++        row.setPadding(pad * 2, pad / 2, pad * 2, pad / 2);
++
++        TextView label = new TextView(context);
++        label.setText(title);
++        label.setMinWidth((int) (72 * density));
++        row.addView(label);
++
++        TextView[] options = new TextView[names.length];
++        int selected = get(key, def, names.length);
++        for (int i = 0; i < names.length; i++) {
++            TextView option = new TextView(context);
++            option.setText(names[i]);
++            option.setGravity(Gravity.CENTER);
++            option.setPadding(pad, pad, pad, pad);
++            option.setMinHeight((int) (40 * density));
++            final int index = i;
++            option.setOnClickListener(
++                    v -> {
++                        prefs().edit().putInt(key, index).apply();
++                        select(options, index);
++                        applyNow(webContents.get());
++                    });
++            options[i] = option;
++            row.addView(
++                    option,
++                    new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
++        }
++        select(options, selected);
++        parent.addView(
++                row,
++                new LinearLayout.LayoutParams(
++                        LinearLayout.LayoutParams.MATCH_PARENT,
++                        LinearLayout.LayoutParams.WRAP_CONTENT));
++    }
++
++    private static void select(TextView[] options, int index) {
++        for (int i = 0; i < options.length; i++) {
++            options[i].setTypeface(null, i == index ? Typeface.BOLD : Typeface.NORMAL);
++            options[i].setAlpha(i == index ? 1f : 0.6f);
++            options[i].setSelected(i == index);
++        }
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/dom_distiller/ReaderModeBottomSheetCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/dom_distiller/ReaderModeBottomSheetCoordinator.java
+index aae7beb33..98e46c9ce 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/dom_distiller/ReaderModeBottomSheetCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/dom_distiller/ReaderModeBottomSheetCoordinator.java
+@@ -77,9 +77,11 @@ public class ReaderModeBottomSheetCoordinator {
+                         mReaderModeBottomSheetView,
+                         ReaderModeBottomSheetViewBinder::bind);
+ 
+-        mPropertyModel.set(
+-                ReaderModeBottomSheetProperties.CONTENT_VIEW,
+-                ReaderModePrefsView.create(mContext, mDomDistillerService.getDistilledPagePrefs()));
++        ReaderModePrefsView prefsView =
++                ReaderModePrefsView.create(mContext, mDomDistillerService.getDistilledPagePrefs());
++        InwayReadStyle.addControls(
++                prefsView, () -> mTab != null ? mTab.getWebContents() : null);
++        mPropertyModel.set(ReaderModeBottomSheetProperties.CONTENT_VIEW, prefsView);
+ 
+         // Expand the peeked bottom sheet when tapped.
+         mReaderModeBottomSheetView.setOnClickListener(
+@@ -235,6 +237,7 @@ public class ReaderModeBottomSheetCoordinator {
+ 
+     void setTab(Tab tab) {
+         mTab = tab;
++        InwayReadStyle.apply(tab.getWebContents());
+         // Update the theme properties to handle the case where the bottom sheet is shown in both
+         // incognito and regular tabs.
+         updateThemeProperties();
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index 6efbe92fa..99c069743 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -3337,6 +3337,39 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_SEPIA_MODE" desc="Title of button that will change theme of distilled pages to sepia mode.">
+         Sepia
+       </message>
++      <message name="IDS_INWAY_READ_SPACING" desc="Read mode text setting option.">
++        Spacing
++      </message>
++      <message name="IDS_INWAY_READ_WIDTH" desc="Read mode text setting option.">
++        Width
++      </message>
++      <message name="IDS_INWAY_READ_ALIGN" desc="Read mode text setting option.">
++        Align
++      </message>
++      <message name="IDS_INWAY_READ_TIGHT" desc="Read mode text setting option.">
++        Tight
++      </message>
++      <message name="IDS_INWAY_READ_NORMAL" desc="Read mode text setting option.">
++        Normal
++      </message>
++      <message name="IDS_INWAY_READ_LOOSE" desc="Read mode text setting option.">
++        Loose
++      </message>
++      <message name="IDS_INWAY_READ_NARROW" desc="Read mode text setting option.">
++        Narrow
++      </message>
++      <message name="IDS_INWAY_READ_MEDIUM" desc="Read mode text setting option.">
++        Medium
++      </message>
++      <message name="IDS_INWAY_READ_WIDE" desc="Read mode text setting option.">
++        Wide
++      </message>
++      <message name="IDS_INWAY_READ_LEFT" desc="Read mode text setting option.">
++        Left
++      </message>
++      <message name="IDS_INWAY_READ_JUSTIFY" desc="Read mode text setting option.">
++        Justify
++      </message>
+       <message name="IDS_SANS_SERIF" desc="Title of the selector button that will change the typeface of distilled pages to use a Sans Serif font.">
+         Sans Serif
+       </message>
+diff --git a/content/browser/web_contents/web_contents_android.cc b/content/browser/web_contents/web_contents_android.cc
+--- a/content/browser/web_contents/web_contents_android.cc
++++ b/content/browser/web_contents/web_contents_android.cc
+@@ -614,6 +614,16 @@ void WebContentsAndroid::EvaluateJavaScript(JNIEnv* env,
+   if (!InitializeRenderFrameForJavaScript())
+     return;
+ 
++  // inway: the browser styles reader mode pages (spacing, width, alignment).
++  // Those pages have no WebUI bindings, so run the script in an isolated world.
++  if (web_contents_->GetPrimaryMainFrame()->GetLastCommittedURL().SchemeIs(
++          "chrome-distiller")) {
++    web_contents_->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
++        ConvertJavaStringToUTF16(env, script), base::NullCallback(),
++        ISOLATED_WORLD_ID_CONTENT_END);
++    return;
++  }
++
+   if (!callback) {
+     // No callback requested.
+     web_contents_->GetPrimaryMainFrame()->ExecuteJavaScript(

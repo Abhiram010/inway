@@ -1,0 +1,39 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfo.java b/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfo.java
+index 512bbca07..e773d4892 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfo.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/page_info/ChromePageInfo.java
+@@ -99,6 +99,8 @@ public class ChromePageInfo {
+                             ? Gravity.BOTTOM
+                             : Gravity.TOP;
+         }
++        // inway: site info always opens as a sheet from the bottom of the screen.
++        dialogPosition = Gravity.BOTTOM;
+ 
+         Activity activity = TabUtils.getActivity(tab);
+         assert activity != null;
+diff --git a/components/page_info/android/java/res/layout/page_info_row.xml b/components/page_info/android/java/res/layout/page_info_row.xml
+index da1abda4f..85c295b53 100644
+--- a/components/page_info/android/java/res/layout/page_info_row.xml
++++ b/components/page_info/android/java/res/layout/page_info_row.xml
+@@ -14,6 +14,7 @@ found in the LICENSE file.
+     android:background="?attr/selectableItemBackground"
+     android:orientation="horizontal"
+     android:gravity="center_vertical"
++    android:minHeight="48dp"
+     android:paddingHorizontal="@dimen/page_info_popup_padding_sides"
+     android:paddingVertical="@dimen/page_info_popup_padding_vertical">
+ 
+diff --git a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java
+index d0175aca4..f42f5205c 100644
+--- a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java
++++ b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java
+@@ -269,7 +269,8 @@ public class PageInfoController
+         mDelegate.initOfflinePageUiParams(viewParams, this::runAfterDismiss);
+         viewParams.httpsImageCompressionMessageShown = mDelegate.isHttpsImageCompressionApplied();
+         mView = new PageInfoView(mContext, viewParams);
+-        if (isSheet()) mView.setBackgroundColor(Color.WHITE);
++        // inway: let the sheet background show through (also correct in dark mode).
++        if (isSheet()) mView.setBackgroundColor(Color.TRANSPARENT);
+         mDelegate.getFavicon(
+                 mFullUrl,
+                 favicon -> {

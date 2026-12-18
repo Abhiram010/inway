@@ -1,0 +1,57 @@
+diff --git a/chrome/android/java/res/layout/context_menu_row.xml b/chrome/android/java/res/layout/context_menu_row.xml
+index 425d5b750..9eafb783a 100644
+--- a/chrome/android/java/res/layout/context_menu_row.xml
++++ b/chrome/android/java/res/layout/context_menu_row.xml
+@@ -24,6 +24,7 @@ found in the LICENSE file.
+         android:gravity="center"
+         android:orientation="horizontal"
+         android:background="?attr/listChoiceBackgroundIndicator"
++        android:minHeight="48dp"
+         android:paddingHorizontal="@dimen/context_menu_list_lateral_padding">
+         <ImageView
+             android:id="@+id/menu_row_icon"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+index 07d14a0a0..66a95c549 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/contextmenu/ChromeContextMenuPopulator.java
+@@ -727,7 +727,8 @@ public class ChromeContextMenuPopulator implements ContextMenuPopulator {
+                     if (!isDataUrl) {
+                         // Do not show the item if BrApp/CCT opens data: url as it could potentially
+                         // cause a security issue.
+-                        linkGroup.add(createListItem(Item.OPEN_IN_EPHEMERAL_TAB, showNewLabel));
++                        // inway: "Peek" is the first item of the long-press menu.
++                        linkGroup.add(0, createListItem(Item.OPEN_IN_EPHEMERAL_TAB, showNewLabel));
+                         mShowEphemeralTabNewLabel = showNewLabel;
+                     }
+                 }
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index 6efbe92fa..8c4ca1ead 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -3178,7 +3178,7 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+         Open in new tab in group
+       </message>
+       <message name="IDS_CONTEXTMENU_OPEN_IN_INCOGNITO_TAB" desc="Context sensitive menu item to open the selected link in a new Incognito tab. [CHAR_LIMIT=30]">
+-        Open in Incognito tab
++        Open in private tab
+       </message>
+       <message name="IDS_CONTEXTMENU_OPEN_IN_INCOGNITO_WINDOW" desc="Context sensitive menu item to open the selected link in a new Incognito window. [CHAR_LIMIT=30]">
+         Open in Incognito window
+@@ -3196,7 +3196,7 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+         Add to contacts
+       </message>
+       <message name="IDS_CONTEXTMENU_COPY_LINK_ADDRESS" desc="Context sensitive menu item for copying the selected link URL / address. [CHAR_LIMIT=30]">
+-        Copy link address
++        Copy link
+       </message>
+       <message name="IDS_CONTEXTMENU_COPY_LINK_TEXT" desc="Context sensitive menu item for copying the selected link's text. [CHAR_LIMIT=30]">
+         Copy link text
+@@ -3247,7 +3247,7 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+         Share image
+       </message>
+       <message name="IDS_CONTEXTMENU_SHARE_LINK" desc="Context sensitive menu item for sharing a link via the Android system share action. [CHAR_LIMIT=30]">
+-        Share link
++        Share
+       </message>
+       <message name="IDS_CONTEXTMENU_COPY_LINK_TO_HIGHLIGHT" desc="This string is shown in the context menu for copying the link-to-text.">
+         Copy link to highlight

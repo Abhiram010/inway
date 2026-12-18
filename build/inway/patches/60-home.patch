@@ -1,0 +1,882 @@
+diff --git a/chrome/android/chrome_java_sources.gni b/chrome/android/chrome_java_sources.gni
+index bfb8eebcf..6026b9116 100644
+--- a/chrome/android/chrome_java_sources.gni
++++ b/chrome/android/chrome_java_sources.gni
+@@ -883,6 +883,7 @@ chrome_java_sources = [
+   "java/src/org/chromium/chrome/browser/ntp/IncognitoDescriptionView.java",
+   "java/src/org/chromium/chrome/browser/ntp/IncognitoNewTabPage.java",
+   "java/src/org/chromium/chrome/browser/ntp/IncognitoNewTabPageView.java",
++  "java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java",
+   "java/src/org/chromium/chrome/browser/ntp/NativePageRootFrameLayout.java",
+   "java/src/org/chromium/chrome/browser/ntp/NewTabPage.java",
+   "java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java",
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java
+new file mode 100644
+index 000000000..e5850ceeb
+--- /dev/null
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java
+@@ -0,0 +1,774 @@
++// Copyright 2026 The inway Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++package org.chromium.chrome.browser.ntp;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.ColorFilter;
++import android.graphics.LinearGradient;
++import android.graphics.Paint;
++import android.graphics.PixelFormat;
++import android.graphics.RadialGradient;
++import android.graphics.Rect;
++import android.graphics.Shader;
++import android.graphics.Typeface;
++import android.graphics.drawable.Drawable;
++import android.graphics.drawable.GradientDrawable;
++import android.net.Uri;
++import android.text.InputType;
++import android.text.TextUtils;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.KeyEvent;
++import android.view.View;
++import android.view.ViewGroup;
++import android.view.inputmethod.EditorInfo;
++import android.view.inputmethod.InputMethodManager;
++import android.widget.EditText;
++import android.widget.FrameLayout;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import org.chromium.base.Callback;
++import org.chromium.base.ContextUtils;
++import org.chromium.base.StrictModeContext;
++import org.chromium.build.annotations.NullMarked;
++import org.chromium.build.annotations.Nullable;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++
++/**
++ * inway: the home page shown on top of the new tab page. Shows the "inway." wordmark, a grid of
++ * user editable shortcuts, a background picker and a search field that focuses the omnibox. All
++ * state lives in a private SharedPreferences file; nothing here talks to the network.
++ */
++@NullMarked
++public class InwayHomeView extends FrameLayout {
++    private static final String PREFS_FILE = "inway_home";
++    private static final String KEY_SHORTCUTS = "shortcuts";
++    private static final String KEY_BACKGROUND = "background";
++    private static final String KEY_SHOW_NAME = "show_name";
++    private static final int MAX_SHORTCUTS = 11;
++    private static final int COLUMNS = 4;
++
++    private static final int TEXT = 0xFFF4F4F4;
++    private static final int TEXT_DIM = 0xFF98989F;
++    private static final int GLASS = 0x1CFFFFFF;
++    private static final int GLASS_EDGE = 0x1FFFFFFF;
++    private static final int FIELD_BG = 0xFF141414;
++    private static final int FIELD_EDGE = 0xFF6A6A6A;
++    private static final int PILL_BG = 0xFF1C1C1E;
++    private static final int INK = 0xFF0B0B0B;
++
++    /** Background looks, matching the design: Glow, Black, Graphite. */
++    static final String[] BACKGROUND_NAMES = {"Glow", "Black", "Graphite"};
++
++    /** The single background color used for the toolbar and status bar area. */
++    public static final int TOOLBAR_COLOR = 0xFF0B0B0B;
++
++    private static final class Shortcut {
++        final String mName;
++        final String mUrl;
++
++        Shortcut(String name, String url) {
++            mName = name;
++            mUrl = url;
++        }
++    }
++
++    private final Callback<String> mOpenUrl;
++    private final Runnable mFocusSearch;
++    private final int mTopPadding;
++    private final List<Shortcut> mShortcuts = new ArrayList<>();
++    private final LinearLayout mContent;
++    private final ScrollView mScroll;
++
++    private int mBackground;
++    private boolean mShowName = true;
++    private boolean mEditing;
++    private boolean mAdding;
++    private String mDraftName = "";
++    private String mDraftUrl = "";
++
++    /**
++     * @param context The activity context.
++     * @param openUrl Opens the given URL in the current tab.
++     * @param focusSearch Focuses the omnibox.
++     * @param topPadding Space to leave free for the toolbar, in pixels.
++     */
++    public InwayHomeView(
++            Context context, Callback<String> openUrl, Runnable focusSearch, int topPadding) {
++        super(context);
++        mOpenUrl = openUrl;
++        mFocusSearch = focusSearch;
++        mTopPadding = topPadding;
++        // Swallow touches so the regular new tab page below does not scroll or react.
++        setClickable(true);
++        setFocusable(true);
++        setFocusableInTouchMode(true);
++
++        load();
++
++        mScroll = new ScrollView(context);
++        mScroll.setFillViewport(true);
++        mScroll.setVerticalScrollBarEnabled(false);
++        mScroll.setOverScrollMode(OVER_SCROLL_NEVER);
++        addView(
++                mScroll,
++                new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++
++        mContent = new LinearLayout(context);
++        mContent.setOrientation(LinearLayout.VERTICAL);
++        mScroll.addView(
++                mContent,
++                new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++
++        rebuild();
++    }
++
++    // Persistence.
++
++    private static SharedPreferences prefs() {
++        return ContextUtils.getApplicationContext()
++                .getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE);
++    }
++
++    private void load() {
++        try (StrictModeContext ignored = StrictModeContext.allowDiskReads()) {
++            SharedPreferences prefs = prefs();
++            mBackground = prefs.getInt(KEY_BACKGROUND, 0);
++            if (mBackground < 0 || mBackground >= BACKGROUND_NAMES.length) mBackground = 0;
++            mShowName = prefs.getBoolean(KEY_SHOW_NAME, true);
++            String json = prefs.getString(KEY_SHORTCUTS, null);
++            if (json == null) {
++                addDefaults();
++                return;
++            }
++            try {
++                JSONArray array = new JSONArray(json);
++                for (int i = 0; i < array.length() && i < MAX_SHORTCUTS; i++) {
++                    JSONObject item = array.getJSONObject(i);
++                    mShortcuts.add(new Shortcut(item.optString("name"), item.optString("url")));
++                }
++            } catch (JSONException e) {
++                mShortcuts.clear();
++                addDefaults();
++            }
++        }
++    }
++
++    private void addDefaults() {
++        mShortcuts.add(new Shortcut("Wikipedia", "https://www.wikipedia.org/"));
++        mShortcuts.add(new Shortcut("GitHub", "https://github.com/"));
++        mShortcuts.add(new Shortcut("Maps", "https://www.openstreetmap.org/"));
++        mShortcuts.add(new Shortcut("News", "https://news.ycombinator.com/"));
++    }
++
++    private void save() {
++        JSONArray array = new JSONArray();
++        try {
++            for (Shortcut s : mShortcuts) {
++                JSONObject item = new JSONObject();
++                item.put("name", s.mName);
++                item.put("url", s.mUrl);
++                array.put(item);
++            }
++        } catch (JSONException e) {
++            return;
++        }
++        prefs().edit()
++                .putString(KEY_SHORTCUTS, array.toString())
++                .putInt(KEY_BACKGROUND, mBackground)
++                .putBoolean(KEY_SHOW_NAME, mShowName)
++                .apply();
++    }
++
++    // Building the UI.
++
++    private int dp(float value) {
++        return Math.round(
++                TypedValue.applyDimension(
++                        TypedValue.COMPLEX_UNIT_DIP, value, getResources().getDisplayMetrics()));
++    }
++
++    private static GradientDrawable rounded(int color, float radiusPx) {
++        GradientDrawable d = new GradientDrawable();
++        d.setColor(color);
++        d.setCornerRadius(radiusPx);
++        return d;
++    }
++
++    private GradientDrawable glass(float radiusDp) {
++        GradientDrawable d = rounded(GLASS, dp(radiusDp));
++        d.setStroke(Math.max(1, dp(0.5f)), GLASS_EDGE);
++        return d;
++    }
++
++    private TextView text(String value, float sp, int color) {
++        TextView t = new TextView(getContext());
++        t.setText(value);
++        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
++        t.setTextColor(color);
++        t.setLetterSpacing(-0.01f);
++        return t;
++    }
++
++    private TextView pill(String label, int bg, int fg, boolean bold) {
++        TextView b = text(label, 15, fg);
++        b.setGravity(Gravity.CENTER);
++        b.setPadding(dp(16), 0, dp(16), 0);
++        b.setMinWidth(dp(72));
++        b.setBackground(rounded(bg, dp(22)));
++        if (bold) b.setTypeface(Typeface.DEFAULT_BOLD);
++        b.setClickable(true);
++        b.setFocusable(true);
++        return b;
++    }
++
++    private static LinearLayout.LayoutParams matchWidth(int heightPx) {
++        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heightPx);
++    }
++
++    private void rebuild() {
++        setBackground(new HomeBackground(mBackground));
++        mContent.removeAllViews();
++        mContent.setPadding(dp(22), mTopPadding + dp(8), dp(22), dp(28));
++
++        // Edit / Done.
++        LinearLayout top = new LinearLayout(getContext());
++        top.setGravity(Gravity.END);
++        TextView edit = pill(mEditing ? "Done" : "Edit", PILL_BG, TEXT, false);
++        edit.setContentDescription(mEditing ? "Done editing home" : "Edit home");
++        edit.setOnClickListener(
++                v -> {
++                    mEditing = !mEditing;
++                    mAdding = false;
++                    hideKeyboard();
++                    rebuild();
++                });
++        top.addView(
++                edit,
++                new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
++        mContent.addView(top, matchWidth(ViewGroup.LayoutParams.WRAP_CONTENT));
++
++        // Pushes everything else to the bottom, close to the thumb.
++        View spacer = new View(getContext());
++        mContent.addView(spacer, new LinearLayout.LayoutParams(0, 0, 1f));
++
++        if (mShowName) {
++            TextView name = text("inway.", 64, TEXT);
++            name.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
++            name.setLetterSpacing(-0.04f);
++            name.setIncludeFontPadding(false);
++            mContent.addView(name, gapped(ViewGroup.LayoutParams.WRAP_CONTENT));
++        }
++
++        mContent.addView(buildGrid(), gapped(ViewGroup.LayoutParams.WRAP_CONTENT));
++        if (mAdding) mContent.addView(buildAddPanel(), gapped(ViewGroup.LayoutParams.WRAP_CONTENT));
++        if (mEditing) {
++            mContent.addView(buildEditPanel(), gapped(ViewGroup.LayoutParams.WRAP_CONTENT));
++        }
++        mContent.addView(buildSearch(), gapped(dp(58)));
++    }
++
++    private LinearLayout.LayoutParams gapped(int heightPx) {
++        LinearLayout.LayoutParams lp = matchWidth(heightPx);
++        lp.topMargin = dp(24);
++        return lp;
++    }
++
++    private View buildGrid() {
++        LinearLayout grid = new LinearLayout(getContext());
++        grid.setOrientation(LinearLayout.VERTICAL);
++        List<View> cells = new ArrayList<>();
++        for (int i = 0; i < mShortcuts.size(); i++) cells.add(buildTile(i));
++        if (mShortcuts.size() < MAX_SHORTCUTS) cells.add(buildAddTile());
++
++        LinearLayout row = null;
++        for (int i = 0; i < cells.size(); i++) {
++            if (i % COLUMNS == 0) {
++                row = new LinearLayout(getContext());
++                LinearLayout.LayoutParams lp = matchWidth(ViewGroup.LayoutParams.WRAP_CONTENT);
++                if (i > 0) lp.topMargin = dp(18);
++                grid.addView(row, lp);
++            }
++            LinearLayout.LayoutParams cell =
++                    new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
++            cell.leftMargin = dp(5);
++            cell.rightMargin = dp(5);
++            if (row != null) row.addView(cells.get(i), cell);
++        }
++        // Fill the last row so tiles keep their column width.
++        if (row != null) {
++            for (int i = cells.size() % COLUMNS; i != 0 && i < COLUMNS; i++) {
++                row.addView(new View(getContext()), new LinearLayout.LayoutParams(0, 0, 1f));
++            }
++        }
++        return grid;
++    }
++
++    private LinearLayout tileFrame() {
++        LinearLayout tile = new LinearLayout(getContext());
++        tile.setOrientation(LinearLayout.VERTICAL);
++        tile.setGravity(Gravity.CENTER_HORIZONTAL);
++        tile.setClickable(true);
++        tile.setFocusable(true);
++        return tile;
++    }
++
++    private TextView tileLabel(String value) {
++        TextView label = text(value, 12, TEXT_DIM);
++        label.setSingleLine(true);
++        label.setEllipsize(TextUtils.TruncateAt.END);
++        label.setGravity(Gravity.CENTER_HORIZONTAL);
++        return label;
++    }
++
++    private LinearLayout.LayoutParams labelParams() {
++        LinearLayout.LayoutParams lp =
++                new LinearLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.topMargin = dp(8);
++        return lp;
++    }
++
++    private View buildTile(int index) {
++        Shortcut s = mShortcuts.get(index);
++        LinearLayout tile = tileFrame();
++
++        // Room for the remove badge which sticks out of the icon by 6dp.
++        FrameLayout holder = new FrameLayout(getContext());
++        holder.setClipChildren(false);
++        TextView icon = text(letterOf(s), 22, TEXT);
++        icon.setGravity(Gravity.CENTER);
++        icon.setBackground(glass(14));
++        FrameLayout.LayoutParams iconLp = new FrameLayout.LayoutParams(dp(62), dp(62));
++        iconLp.gravity = Gravity.CENTER;
++        holder.addView(icon, iconLp);
++        if (mEditing) {
++            TextView badge = text("×", 15, INK);
++            badge.setGravity(Gravity.CENTER);
++            badge.setIncludeFontPadding(false);
++            badge.setBackground(rounded(TEXT, dp(11)));
++            FrameLayout.LayoutParams badgeLp = new FrameLayout.LayoutParams(dp(22), dp(22));
++            badgeLp.gravity = Gravity.TOP | Gravity.END;
++            holder.addView(badge, badgeLp);
++        }
++        tile.addView(holder, new LinearLayout.LayoutParams(dp(74), dp(74)));
++        LinearLayout.LayoutParams labelLp = labelParams();
++        labelLp.topMargin = dp(2);
++        tile.addView(tileLabel(s.mName), labelLp);
++
++        tile.setContentDescription(mEditing ? "Remove " + s.mName : s.mName);
++        tile.setOnClickListener(
++                v -> {
++                    if (mEditing) {
++                        mShortcuts.remove(index);
++                        save();
++                        rebuild();
++                    } else {
++                        mOpenUrl.onResult(s.mUrl);
++                    }
++                });
++        tile.setOnLongClickListener(
++                v -> {
++                    if (mEditing) return false;
++                    mEditing = true;
++                    mAdding = false;
++                    rebuild();
++                    return true;
++                });
++        return tile;
++    }
++
++    private View buildAddTile() {
++        LinearLayout tile = tileFrame();
++        FrameLayout holder = new FrameLayout(getContext());
++        TextView plus = text("+", 26, TEXT);
++        plus.setGravity(Gravity.CENTER);
++        GradientDrawable dashed = new GradientDrawable();
++        dashed.setCornerRadius(dp(14));
++        dashed.setColor(Color.TRANSPARENT);
++        dashed.setStroke(Math.max(1, dp(1)), 0xFF8A8A8A, dp(4), dp(3));
++        plus.setBackground(dashed);
++        FrameLayout.LayoutParams plusLp = new FrameLayout.LayoutParams(dp(62), dp(62));
++        plusLp.gravity = Gravity.CENTER;
++        holder.addView(plus, plusLp);
++        tile.addView(holder, new LinearLayout.LayoutParams(dp(74), dp(74)));
++        LinearLayout.LayoutParams labelLp = labelParams();
++        labelLp.topMargin = dp(2);
++        tile.addView(tileLabel("Add"), labelLp);
++        tile.setContentDescription("Add shortcut");
++        tile.setOnClickListener(
++                v -> {
++                    mAdding = !mAdding;
++                    mEditing = false;
++                    if (!mAdding) hideKeyboard();
++                    rebuild();
++                    if (mAdding) mScroll.post(() -> mScroll.fullScroll(View.FOCUS_DOWN));
++                });
++        return tile;
++    }
++
++    private LinearLayout panel() {
++        LinearLayout panel = new LinearLayout(getContext());
++        panel.setOrientation(LinearLayout.VERTICAL);
++        panel.setPadding(dp(12), dp(12), dp(12), dp(12));
++        panel.setBackground(glass(14));
++        return panel;
++    }
++
++    private EditText field(String hint, String value, int inputType) {
++        EditText f = new EditText(getContext());
++        f.setHint(hint);
++        f.setText(value);
++        f.setHintTextColor(TEXT_DIM);
++        f.setTextColor(TEXT);
++        f.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
++        f.setSingleLine(true);
++        f.setInputType(inputType);
++        f.setPadding(dp(12), 0, dp(12), 0);
++        GradientDrawable bg = rounded(FIELD_BG, dp(12));
++        bg.setStroke(Math.max(1, dp(1)), FIELD_EDGE);
++        f.setBackground(bg);
++        f.setContentDescription(hint);
++        return f;
++    }
++
++    private View buildAddPanel() {
++        LinearLayout panel = panel();
++        EditText name = field("Name", mDraftName, InputType.TYPE_CLASS_TEXT);
++        EditText url =
++                field(
++                        "Address",
++                        mDraftUrl,
++                        InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
++        url.setImeOptions(EditorInfo.IME_ACTION_DONE);
++        panel.addView(name, matchWidth(dp(40)));
++        LinearLayout.LayoutParams urlLp = matchWidth(dp(40));
++        urlLp.topMargin = dp(8);
++        panel.addView(url, urlLp);
++
++        TextView add = pill("Add shortcut", TEXT, INK, true);
++        LinearLayout.LayoutParams addLp = matchWidth(dp(44));
++        addLp.topMargin = dp(8);
++        panel.addView(add, addLp);
++
++        Runnable commit =
++                () -> {
++                    mDraftName = name.getText().toString().trim();
++                    mDraftUrl = url.getText().toString().trim();
++                    String fixed = fixUrl(mDraftUrl);
++                    if (fixed == null) {
++                        url.setError("Enter an address");
++                        url.requestFocus();
++                        return;
++                    }
++                    if (mShortcuts.size() >= MAX_SHORTCUTS) return;
++                    String label = mDraftName.isEmpty() ? nameFromUrl(fixed) : mDraftName;
++                    mShortcuts.add(new Shortcut(label, fixed));
++                    mDraftName = "";
++                    mDraftUrl = "";
++                    mAdding = false;
++                    save();
++                    hideKeyboard();
++                    rebuild();
++                };
++        add.setOnClickListener(v -> commit.run());
++        url.setOnEditorActionListener(
++                (v, actionId, event) -> {
++                    if (actionId == EditorInfo.IME_ACTION_DONE
++                            || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
++                        commit.run();
++                        return true;
++                    }
++                    return false;
++                });
++        name.post(
++                () -> {
++                    name.requestFocus();
++                    InputMethodManager imm =
++                            (InputMethodManager)
++                                    getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
++                    if (imm != null) imm.showSoftInput(name, 0);
++                });
++        return panel;
++    }
++
++    private View buildEditPanel() {
++        LinearLayout panel = panel();
++        LinearLayout looks = new LinearLayout(getContext());
++        for (int i = 0; i < BACKGROUND_NAMES.length; i++) {
++            final int look = i;
++            TextView b = text(BACKGROUND_NAMES[i], 13, TEXT);
++            b.setGravity(Gravity.CENTER);
++            b.setClickable(true);
++            b.setFocusable(true);
++            HomeBackground preview = new HomeBackground(i);
++            preview.setBorder(i == mBackground ? dp(2) : Math.max(1, dp(1)),
++                    i == mBackground ? TEXT : FIELD_EDGE, dp(14));
++            b.setBackground(preview);
++            b.setContentDescription(BACKGROUND_NAMES[i] + " background");
++            b.setSelected(i == mBackground);
++            b.setOnClickListener(
++                    v -> {
++                        mBackground = look;
++                        save();
++                        rebuild();
++                    });
++            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1f);
++            if (i > 0) lp.leftMargin = dp(8);
++            looks.addView(b, lp);
++        }
++        panel.addView(looks, matchWidth(ViewGroup.LayoutParams.WRAP_CONTENT));
++
++        TextView toggleName = pill(mShowName ? "Hide name" : "Show name", GLASS, TEXT, false);
++        toggleName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
++        GradientDrawable bg = glass(22);
++        toggleName.setBackground(bg);
++        toggleName.setOnClickListener(
++                v -> {
++                    mShowName = !mShowName;
++                    save();
++                    rebuild();
++                });
++        LinearLayout.LayoutParams lp = matchWidth(dp(44));
++        lp.topMargin = dp(8);
++        panel.addView(toggleName, lp);
++
++        TextView reset = pill("Reset shortcuts", GLASS, TEXT, false);
++        reset.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
++        reset.setBackground(glass(22));
++        reset.setOnClickListener(
++                v -> {
++                    mShortcuts.clear();
++                    addDefaults();
++                    save();
++                    rebuild();
++                });
++        LinearLayout.LayoutParams resetLp = matchWidth(dp(44));
++        resetLp.topMargin = dp(8);
++        panel.addView(reset, resetLp);
++        return panel;
++    }
++
++    private View buildSearch() {
++        LinearLayout bar = new LinearLayout(getContext());
++        bar.setGravity(Gravity.CENTER_VERTICAL);
++        bar.setPadding(dp(20), 0, dp(20), 0);
++        bar.setBackground(glass(14));
++        bar.setClickable(true);
++        bar.setFocusable(true);
++        bar.setContentDescription("Search or enter address");
++
++        View icon = new View(getContext());
++        icon.setBackground(new SearchGlyph(TEXT_DIM, dp(2)));
++        bar.addView(icon, new LinearLayout.LayoutParams(dp(18), dp(18)));
++
++        TextView hint = text("Search or enter address", 16, TEXT_DIM);
++        hint.setSingleLine(true);
++        hint.setEllipsize(TextUtils.TruncateAt.END);
++        LinearLayout.LayoutParams hintLp =
++                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
++        hintLp.leftMargin = dp(12);
++        bar.addView(hint, hintLp);
++
++        bar.setOnClickListener(
++                v -> {
++                    if (mEditing || mAdding) {
++                        mEditing = false;
++                        mAdding = false;
++                        hideKeyboard();
++                        rebuild();
++                    }
++                    mFocusSearch.run();
++                });
++        return bar;
++    }
++
++    private void hideKeyboard() {
++        InputMethodManager imm =
++                (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
++        if (imm != null) imm.hideSoftInputFromWindow(getWindowToken(), 0);
++    }
++
++    /** Closes the edit or add panel. Returns true if one was open. */
++    public boolean closePanels() {
++        if (!mEditing && !mAdding) return false;
++        mEditing = false;
++        mAdding = false;
++        hideKeyboard();
++        rebuild();
++        return true;
++    }
++
++    // Helpers.
++
++    private static String letterOf(Shortcut s) {
++        String source = s.mName.trim().isEmpty() ? nameFromUrl(s.mUrl) : s.mName.trim();
++        if (source.isEmpty()) return "?";
++        int cp = source.codePointAt(0);
++        return new String(Character.toChars(cp)).toUpperCase(Locale.getDefault());
++    }
++
++    static @Nullable String fixUrl(String input) {
++        String value = input.trim();
++        if (value.isEmpty() || value.contains(" ")) return null;
++        if (!value.contains("://") && !value.startsWith("about:") && !value.startsWith("chrome:")) {
++            value = "https://" + value;
++        }
++        Uri uri = Uri.parse(value);
++        String scheme = uri.getScheme();
++        if (scheme == null) return null;
++        if ((scheme.equals("http") || scheme.equals("https"))
++                && TextUtils.isEmpty(uri.getHost())) {
++            return null;
++        }
++        return value;
++    }
++
++    static String nameFromUrl(String url) {
++        String host = Uri.parse(url).getHost();
++        if (host == null || host.isEmpty()) return url;
++        if (host.startsWith("www.")) host = host.substring(4);
++        if (host.startsWith("m.")) host = host.substring(2);
++        int dot = host.indexOf('.');
++        String name = dot > 0 ? host.substring(0, dot) : host;
++        if (name.isEmpty()) return host;
++        return name.substring(0, 1).toUpperCase(Locale.getDefault()) + name.substring(1);
++    }
++
++    /** Draws one of the background looks, with an optional rounded border for the picker. */
++    private static final class HomeBackground extends Drawable {
++        private final int mLook;
++        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final Paint mBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private float mRadius;
++        private boolean mHasBorder;
++
++        HomeBackground(int look) {
++            mLook = look;
++        }
++
++        void setBorder(int widthPx, int color, float radiusPx) {
++            mHasBorder = true;
++            mRadius = radiusPx;
++            mBorderPaint.setStyle(Paint.Style.STROKE);
++            mBorderPaint.setStrokeWidth(widthPx);
++            mBorderPaint.setColor(color);
++        }
++
++        @Override
++        public void draw(Canvas canvas) {
++            Rect b = getBounds();
++            if (b.isEmpty()) return;
++            int save = canvas.save();
++            android.graphics.Path clip = null;
++            if (mRadius > 0) {
++                clip = new android.graphics.Path();
++                clip.addRoundRect(
++                        b.left, b.top, b.right, b.bottom, mRadius, mRadius,
++                        android.graphics.Path.Direction.CW);
++                canvas.clipPath(clip);
++            }
++            mPaint.setShader(null);
++            if (mLook == 1) {
++                canvas.drawColor(Color.BLACK);
++            } else if (mLook == 2) {
++                mPaint.setShader(
++                        new LinearGradient(
++                                0, b.top, 0, b.bottom, 0xFF2A2A2C, 0xFF101010,
++                                Shader.TileMode.CLAMP));
++                canvas.drawRect(b, mPaint);
++            } else {
++                canvas.drawColor(0xFF0B0B0B);
++                float w = b.width();
++                float h = b.height();
++                drawGlow(canvas, b.left + w * 0.8f, b.top + h * 0.62f, w, h, 0.45f, 0xFF4A4A4C);
++                drawGlow(canvas, b.left + w * 0.1f, b.top + h * 0.9f, w, h, 0.5f, 0xFF3A3A3C);
++            }
++            canvas.restoreToCount(save);
++            if (mHasBorder) {
++                float inset = mBorderPaint.getStrokeWidth() / 2f;
++                canvas.drawRoundRect(
++                        b.left + inset, b.top + inset, b.right - inset, b.bottom - inset,
++                        mRadius, mRadius, mBorderPaint);
++            }
++        }
++
++        private void drawGlow(
++                Canvas canvas, float cx, float cy, float w, float h, float stop, int color) {
++            // CSS "circle" gradients size to the farthest corner.
++            float dx = Math.max(cx - getBounds().left, getBounds().right - cx);
++            float dy = Math.max(cy - getBounds().top, getBounds().bottom - cy);
++            float radius = (float) Math.sqrt(dx * dx + dy * dy) * stop;
++            if (radius <= 0) return;
++            mPaint.setShader(
++                    new RadialGradient(
++                            cx, cy, radius, color, color & 0x00FFFFFF, Shader.TileMode.CLAMP));
++            canvas.drawRect(getBounds(), mPaint);
++        }
++
++        @Override
++        public void setAlpha(int alpha) {}
++
++        @Override
++        public void setColorFilter(@Nullable ColorFilter colorFilter) {}
++
++        @Override
++        public int getOpacity() {
++            return mHasBorder ? PixelFormat.TRANSLUCENT : PixelFormat.OPAQUE;
++        }
++    }
++
++    /** A small magnifying glass. */
++    private static final class SearchGlyph extends Drawable {
++        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++
++        SearchGlyph(int color, int strokePx) {
++            mPaint.setColor(color);
++            mPaint.setStyle(Paint.Style.STROKE);
++            mPaint.setStrokeWidth(strokePx);
++            mPaint.setStrokeCap(Paint.Cap.ROUND);
++        }
++
++        @Override
++        public void draw(Canvas canvas) {
++            Rect b = getBounds();
++            float size = Math.min(b.width(), b.height());
++            float stroke = mPaint.getStrokeWidth();
++            float r = size * 0.36f;
++            float cx = b.left + stroke / 2f + r;
++            float cy = b.top + stroke / 2f + r;
++            canvas.drawCircle(cx, cy, r, mPaint);
++            float d = (float) (r / Math.sqrt(2));
++            canvas.drawLine(
++                    cx + d, cy + d, b.left + size - stroke / 2f, b.top + size - stroke / 2f,
++                    mPaint);
++        }
++
++        @Override
++        public void setAlpha(int alpha) {}
++
++        @Override
++        public void setColorFilter(@Nullable ColorFilter colorFilter) {}
++
++        @Override
++        public int getOpacity() {
++            return PixelFormat.TRANSLUCENT;
++        }
++    }
++}
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+index 3d0fed76b..6b67e0405 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+@@ -17,6 +17,7 @@ import android.view.LayoutInflater;
+ import android.view.MotionEvent;
+ import android.view.View;
+ import android.view.ViewGroup;
++import android.widget.FrameLayout;
+ 
+ import androidx.annotation.ColorInt;
+ import androidx.annotation.VisibleForTesting;
+@@ -120,6 +121,7 @@ import org.chromium.components.omnibox.OmniboxFocusReason;
+ import org.chromium.components.search_engines.TemplateUrlService;
+ import org.chromium.components.search_engines.TemplateUrlService.TemplateUrlServiceObserver;
+ import org.chromium.content_public.browser.LoadUrlParams;
++import org.chromium.ui.base.PageTransition;
+ import org.chromium.content_public.browser.NavigationController;
+ import org.chromium.ui.base.ActivityResultTracker;
+ import org.chromium.ui.base.DeviceFormFactor;
+@@ -166,6 +168,8 @@ public class NewTabPage
+     private final BrowserControlsStateProvider mBrowserControlsStateProvider;
+     private final BottomSheetController mBottomSheetController;
+     private final NewTabPageLayout mNewTabPageLayout;
++    // inway: the inway home shown on top of the regular new tab page.
++    private @Nullable InwayHomeView mInwayHomeView;
+     private final NewTabPageCoordinator mNewTabPageCoordinator;
+ 
+     private FeedSurfaceProvider mFeedSurfaceProvider;
+@@ -613,10 +617,45 @@ public class NewTabPage
+ 
+         updateNtpScrollListener(true);
+ 
++        addInwayHome(activity);
++
+         recordFcpOnFirstDraw();
+         TraceEvent.end(TAG);
+     }
+ 
++    /** inway: covers the new tab page with the inway home (shortcuts, background, search). */
++    private void addInwayHome(Activity activity) {
++        int toolbarHeight =
++                activity.getResources().getDimensionPixelSize(R.dimen.toolbar_height_no_shadow);
++        mInwayHomeView =
++                new InwayHomeView(
++                        activity,
++                        url -> {
++                            if (mIsDestroyed) return;
++                            mNewTabPageManager.loadUrl(
++                                    new LoadUrlParams(url, PageTransition.AUTO_BOOKMARK),
++                                    mTab.isIncognito());
++                        },
++                        () -> {
++                            if (mIsDestroyed) return;
++                            mNewTabPageManager.focusSearchBox(
++                                    /* beginVoiceSearch= */ false,
++                                    AutocompleteRequestType.SEARCH,
++                                    /* showFuseboxPopup= */ false,
++                                    /* pastedText= */ null);
++                        },
++                        toolbarHeight);
++        View root = getView();
++        if (root instanceof ViewGroup) {
++            ((ViewGroup) root)
++                    .addView(
++                            mInwayHomeView,
++                            new FrameLayout.LayoutParams(
++                                    ViewGroup.LayoutParams.MATCH_PARENT,
++                                    ViewGroup.LayoutParams.MATCH_PARENT));
++        }
++    }
++
+     private void recordFcpOnFirstDraw() {
+         View view = getView();
+         if (view == null) return;
+@@ -1159,11 +1198,14 @@ public class NewTabPage
+ 
+     @Override
+     public int getBackgroundColor() {
++        // inway: the inway home is always dark.
++        if (mInwayHomeView != null) return InwayHomeView.TOOLBAR_COLOR;
+         return mBackgroundColor;
+     }
+ 
+     @Override
+     public boolean useLightIconTint() {
++        if (mInwayHomeView != null) return true;
+         return mUseLightIconTint;
+     }
+ 

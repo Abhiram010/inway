@@ -1,0 +1,461 @@
+diff --git a/chrome/android/java/res/values/ids.xml b/chrome/android/java/res/values/ids.xml
+index a32df0cb4..6d7d32fe3 100644
+--- a/chrome/android/java/res/values/ids.xml
++++ b/chrome/android/java/res/values/ids.xml
+@@ -213,6 +213,7 @@ found in the LICENSE file.
+     <item type="id" name="find_in_page_id" />
+     <item type="id" name="forward_menu_id" />
+     <item type="id" name="get_image_descriptions_id" />
++    <item type="id" name="inway_tabs_menu_id" />
+     <item type="id" name="glic_menu_id" />
+     <item type="id" name="google_password_manager_menu_id" />
+     <item type="id" name="help_id" />
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index dae36fcc5..290439df1 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -4281,6 +4281,8 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+             TabCreatorUtil.launchNtp(getTabCreator(/* incognito= */ false));
+ 
+             mLocaleManager.showSearchEnginePromoIfNeeded(this, null);
++        } else if (id == R.id.inway_tabs_menu_id) {
++            onTabSwitcherClicked();
+         } else if (id == R.id.new_incognito_tab_menu_id) {
+             if (!mTabModelSelector.isTabStateInitialized()) {
+                 RecordUserAction.record("MobileMenuNewIncognitoTab.BeforeTabRestore");
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+index d21465298..bef134b4b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -65,6 +65,7 @@ import org.chromium.chrome.browser.supervised_user.SupervisedUserServiceBridge;
+ import org.chromium.chrome.browser.tab.Tab;
+ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+ import org.chromium.chrome.browser.toolbar.ToolbarManager;
++import org.chromium.chrome.browser.toolbar.ToolbarVariationUtils;
+ import org.chromium.chrome.browser.toolbar.menu_button.MenuItemState;
+ import org.chromium.chrome.browser.toolbar.top.ToolbarUtils;
+ import org.chromium.chrome.browser.ui.appmenu.AppMenuDelegate;
+@@ -328,14 +329,16 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+             if (ChromeFeatureList.sThreeDotMenuBackButton.isEnabled()) {
+                 iconModels.add(buildBackwardActionModel(currentTab));
+             }
+-            iconModels.add(buildForwardActionModel(currentTab));
++            // inway: forward and reload live in the toolbar when the inway bar is on.
++            boolean inwayBar = ToolbarVariationUtils.isInwayNavBarEnabled(mContext);
++            if (!inwayBar) iconModels.add(buildForwardActionModel(currentTab));
+             iconModels.add(buildBookmarkActionModel(currentTab));
+             iconModels.add(buildDownloadActionModel(currentTab));
+-            if (!ChromeFeatureList.sThreeDotMenuBackButton.isEnabled()) {
++            if (inwayBar || !ChromeFeatureList.sThreeDotMenuBackButton.isEnabled()) {
+                 iconModels.add(buildPageInfoModel(currentTab));
+             }
+ 
+-            iconModels.add(buildReloadModel(currentTab));
++            if (!inwayBar) iconModels.add(buildReloadModel(currentTab));
+ 
+             modelList.add(
+                     new MVCListAdapter.ListItem(
+@@ -381,6 +384,11 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+             modelList.add(buildNewIncognitoTabItem());
+         }
+ 
++        // inway: Tabs (the tab switcher button is not in the inway toolbar).
++        if (ToolbarVariationUtils.isInwayNavBarEnabled(mContext)) {
++            modelList.add(buildInwayTabsItem());
++        }
++
+         // Add to Group
+         boolean shouldShowIconBeforeItem = shouldShowIconBeforeItem();
+         if (mTabGroupItemBuilder.shouldShowAddToGroup(currentTab)) {
+@@ -405,38 +413,25 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         // Divider
+         AppMenuItemUtils.maybeAddDividerLine(modelList, R.id.divider_line_id);
+ 
++        // inway: menu order follows the inway design: library, page actions, then data and
++        // settings. Every upstream item is still listed.
++
+         // Open History
+         if (!IncognitoUtils.shouldOpenIncognitoAsWindow() || !isIncognitoShowing()) {
+             modelList.add(mHistoryItemBuilder.buildHistoryItem(shouldShowIconBeforeItem));
+         }
+ 
+-        boolean isPageInfoItemShown = shouldShowPageInfoItem();
+-
+-        // Quick Delete
+-        if (shouldShowQuickDeleteItem()) {
+-            modelList.add(buildQuickDeleteItem());
+-            if (!isPageInfoItemShown) {
+-                AppMenuItemUtils.maybeAddDividerLine(modelList, R.id.quick_delete_divider_line_id);
+-            }
+-        }
+-
+-        // Page info
+-        if (isPageInfoItemShown) {
+-            modelList.add(buildPageInfoItem(currentTab, shouldShowIconBeforeItem));
+-            AppMenuItemUtils.maybeAddDividerLine(modelList, R.id.page_info_divider_line_id);
+-        }
+-
+-        // Homepage
+-        if (currentTab != null && HomepageManager.getInstance().shouldShowHomepageMenuItem()) {
+-            modelList.add(buildHomepageItem());
+-        }
+-
+         // Downloads
+         modelList.add(buildDownloadsItem());
+ 
+         // Bookmarks
+         modelList.add(mBookmarksItemBuilder.buildBookmarksItem(shouldShowIconBeforeItem));
+ 
++        // Recent Tabs
++        if (mHistoryItemBuilder.shouldShowRecentTabsItem()) {
++            modelList.add(mHistoryItemBuilder.buildRecentTabsItem(shouldShowIconBeforeItem));
++        }
++
+         // Add bookmark all item
+         modelList.add(
+                 new MVCListAdapter.ListItem(
+@@ -451,9 +446,9 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+                                         : 0,
+                                 isMenuIconAtStart())));
+ 
+-        // Recent Tabs
+-        if (mHistoryItemBuilder.shouldShowRecentTabsItem()) {
+-            modelList.add(mHistoryItemBuilder.buildRecentTabsItem(shouldShowIconBeforeItem));
++        // Homepage
++        if (currentTab != null && HomepageManager.getInstance().shouldShowHomepageMenuItem()) {
++            modelList.add(buildHomepageItem());
+         }
+ 
+         // Extensions
+@@ -467,20 +462,44 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+                         AppMenuHandler.AppMenuItemType.DIVIDER,
+                         AppMenuItemUtils.buildModelForDivider(R.id.divider_line_id)));
+ 
++        // Share
++        if (ShareUtils.shouldEnableShare(currentTab)) {
++            modelList.add(buildShareListItem(shouldShowIconBeforeItem));
++        }
++
++        // Find in page
++        if (shouldShowFindInPageItem(currentTab)) modelList.add(buildFindInPageItem(currentTab));
++
++        // inway: Summarize page with the user's own AI provider key.
++        if (shouldShowSummarizePageItem(currentTab)) modelList.add(buildSummarizePageItem());
++
++        // Universal Install / Open Web APK
++        if (shouldShowHomeScreenMenuItem(
++                isNativePage, isFileScheme, isContentScheme, isIncognitoShowing(), url)) {
++            assert currentTab != null;
++            modelList.add(buildAddToHomescreenListItem(currentTab, shouldShowIconBeforeItem));
++        }
++
++        // RDS
++        ListItem rdsListItem =
++                maybeBuildRequestDesktopSiteListItem(
++                        currentTab, isNativePage, shouldShowIconBeforeItem);
++        if (rdsListItem != null) modelList.add(rdsListItem);
++
++        // Reader mode
++        if (mMoreToolsItemBuilder.shouldShowReaderModeItem(currentTab)) {
++            modelList.add(buildReaderModeItem(currentTab, shouldShowIconBeforeItem));
++        }
++
++        // Translate
++        if (shouldShowTranslateMenuItem(currentTab)) {
++            modelList.add(buildTranslateMenuItem(currentTab, shouldShowIconBeforeItem));
++        }
++
+         // Page Zoom
+         // Disable page zoom menu item on Reading Mode pages.
+         if (shouldShowPageZoomItem(currentTab) && !isReaderModeShowing(currentTab)) {
+             modelList.add(buildPageZoomItem(currentTab));
+-            // Divider
+-            modelList.add(
+-                    new ListItem(
+-                            AppMenuHandler.AppMenuItemType.DIVIDER,
+-                            AppMenuItemUtils.buildModelForDivider(R.id.divider_line_id)));
+-        }
+-
+-        // Share
+-        if (ShareUtils.shouldEnableShare(currentTab)) {
+-            modelList.add(buildShareListItem(shouldShowIconBeforeItem));
+         }
+ 
+         // Download Page
+@@ -502,30 +521,14 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         ListItem openGlicItem = maybeBuildOpenGlicItem(currentTab);
+         if (openGlicItem != null) modelList.add(openGlicItem);
+ 
+-        // Find in page
+-        if (shouldShowFindInPageItem(currentTab)) modelList.add(buildFindInPageItem(currentTab));
+-
+-        // inway: Summarize page with the user's own AI provider key.
+-        if (shouldShowSummarizePageItem(currentTab)) modelList.add(buildSummarizePageItem());
+-
+         // Lens Overlay
+         if (shouldShowLensOverlayItem(currentTab)) modelList.add(buildLensOverlayItem(currentTab));
+ 
+-        // Translate
+-        if (shouldShowTranslateMenuItem(currentTab)) {
+-            modelList.add(buildTranslateMenuItem(currentTab, shouldShowIconBeforeItem));
+-        }
+-
+         // Readaloud
+         if (!isSubmenusEnabled(mContext)) {
+             observeAndMaybeAddReadAloud(modelList, currentTab);
+         }
+ 
+-        // Reader mode
+-        if (mMoreToolsItemBuilder.shouldShowReaderModeItem(currentTab)) {
+-            modelList.add(buildReaderModeItem(currentTab, shouldShowIconBeforeItem));
+-        }
+-
+         // More tools
+         if (mMoreToolsItemBuilder.shouldShowMoreToolsItem(currentTab)) {
+             modelList.add(buildMoreToolsItem(currentTab));
+@@ -536,13 +539,6 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+             modelList.add(buildOpenWithItem(currentTab, shouldShowIconBeforeItem));
+         }
+ 
+-        // Universal Install / Open Web APK
+-        if (shouldShowHomeScreenMenuItem(
+-                isNativePage, isFileScheme, isContentScheme, isIncognitoShowing(), url)) {
+-            assert currentTab != null;
+-            modelList.add(buildAddToHomescreenListItem(currentTab, shouldShowIconBeforeItem));
+-        }
+-
+         // Open in App
+         if (shouldShowOpenInAppItem()) {
+             modelList.add(buildOpenInAppItem());
+@@ -551,12 +547,6 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         // Add view source item
+         buildAddViewSourceItem(modelList, currentTab);
+ 
+-        // RDS
+-        ListItem rdsListItem =
+-                maybeBuildRequestDesktopSiteListItem(
+-                        currentTab, isNativePage, shouldShowIconBeforeItem);
+-        if (rdsListItem != null) modelList.add(rdsListItem);
+-
+         // Auto Dark
+         if (shouldShowAutoDarkItem(currentTab, isNativePage)) {
+             modelList.add(buildAutoDarkItem(currentTab, isNativePage, shouldShowIconBeforeItem));
+@@ -577,8 +567,18 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+             modelList.add(buildListenToFeedItem());
+         }
+ 
+-        // Divider Line
+-        AppMenuItemUtils.maybeAddDividerLine(modelList, R.id.divider_line_id);
++        // Page info
++        if (shouldShowPageInfoItem()) {
++            modelList.add(buildPageInfoItem(currentTab, shouldShowIconBeforeItem));
++            AppMenuItemUtils.maybeAddDividerLine(modelList, R.id.page_info_divider_line_id);
++        } else {
++            AppMenuItemUtils.maybeAddDividerLine(modelList, R.id.quick_delete_divider_line_id);
++        }
++
++        // Quick Delete
++        if (shouldShowQuickDeleteItem()) {
++            modelList.add(buildQuickDeleteItem());
++        }
+ 
+         // Settings
+         modelList.add(buildSettingsItem());
+@@ -1666,6 +1666,20 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+         return currentTab != null && shouldShowWebContentsDependentMenuItem(currentTab);
+     }
+ 
++    private ListItem buildInwayTabsItem() {
++        return new ListItem(
++                AppMenuHandler.AppMenuItemType.STANDARD,
++                AppMenuItemUtils.buildModelForStandardMenuItem(
++                        mContext,
++                        getAppMenuItemTheme(),
++                        R.id.inway_tabs_menu_id,
++                        R.string.menu_inway_tabs,
++                        shouldShowIconBeforeItem()
++                                ? R.drawable.ic_tab_icon_24dp
++                                : Resources.ID_NULL,
++                        isMenuIconAtStart()));
++    }
++
+     private ListItem buildSummarizePageItem() {
+         return new ListItem(
+                 AppMenuHandler.AppMenuItemType.STANDARD,
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index 6c6860917..60f35ea14 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -4699,6 +4699,9 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_MENU_OPEN_HISTORY" desc="Menu item for opening the history page. [CHAR_LIMIT=27]">
+         Open history
+       </message>
++      <message name="IDS_MENU_INWAY_TABS" desc="Menu item that opens the tab switcher. [CHAR_LIMIT=27]">
++        Tabs
++      </message>
+       <message name="IDS_MENU_QUICK_DELETE" desc="Menu item for quick delete functionality that allows users to delete their browsing data. [CHAR_LIMIT=27]">
+         Delete browsing data
+       </message>
+diff --git a/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml b/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
+index 078568eaf..80877fad2 100644
+--- a/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
++++ b/chrome/browser/ui/android/toolbar/java/res/layout/toolbar_phone.xml
+@@ -26,14 +26,32 @@ found in the LICENSE file.
+         app:menuPositionedAtStart="true"
+         app:tint="@color/default_icon_color_tint_list"/>
+ 
+-    <org.chromium.ui.widget.ChromeImageButton
+-        android:id="@+id/back_button"
+-        style="@style/ToolbarHoverableButton"
+-        android:src="@drawable/btn_back"
+-        android:contentDescription="@string/accessibility_toolbar_btn_back"
+-        android:tooltipText="@string/accessibility_toolbar_btn_back"
+-        app:tint="@color/default_icon_color_tint_list"
+-        android:visibility="gone" />
++    <!-- inway: back and forward share one group at the start of the toolbar. -->
++    <LinearLayout
++        android:id="@+id/inway_nav_group"
++        android:orientation="horizontal"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:layout_gravity="top|start"
++        android:visibility="gone">
++
++        <org.chromium.ui.widget.ChromeImageButton
++            android:id="@+id/back_button"
++            style="@style/ToolbarHoverableButton"
++            android:src="@drawable/btn_back"
++            android:contentDescription="@string/accessibility_toolbar_btn_back"
++            android:tooltipText="@string/accessibility_toolbar_btn_back"
++            app:tint="@color/default_icon_color_tint_list"
++            android:visibility="gone" />
++
++        <org.chromium.ui.widget.ChromeImageButton
++            android:id="@+id/forward_button"
++            style="@style/ToolbarHoverableButton"
++            android:src="@drawable/btn_forward"
++            android:contentDescription="@string/accessibility_toolbar_btn_forward"
++            android:tooltipText="@string/accessibility_toolbar_btn_forward"
++            app:tint="@color/default_icon_color_tint_list" />
++    </LinearLayout>
+ 
+     <View
+         android:id="@+id/location_bar_background_view"
+@@ -80,6 +98,15 @@ found in the LICENSE file.
+             android:layout_width="wrap_content"
+             android:layout_height="match_parent" />
+ 
++        <org.chromium.ui.widget.ChromeImageButton
++            android:id="@+id/refresh_button"
++            style="@style/ToolbarHoverableButton"
++            android:layout_gravity="top"
++            android:src="@drawable/btn_reload_stop"
++            android:contentDescription="@string/accessibility_btn_refresh"
++            android:tooltipText="@string/accessibility_btn_refresh"
++            app:tint="@color/default_icon_color_tint_list" />
++
+         <org.chromium.chrome.browser.toolbar.top.ToggleTabStackButton
+             android:id="@+id/tab_switcher_button"
+             style="@style/ToolbarHoverableButton"
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarVariationUtils.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarVariationUtils.java
+index 241d9954f..a4881a032 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarVariationUtils.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarVariationUtils.java
+@@ -58,6 +58,15 @@ public final class ToolbarVariationUtils {
+      * Whether the toolbar UI refactor is enabled. This controls changes to the toolbar layout and
+      * behavior only for phone form factors when the Android Bottom Bar feature is enabled.
+      */
++    /**
++     * inway: whether the phone toolbar shows back and forward at its start and reload at its end
++     * (the tab switcher moves into the app menu).
++     */
++    public static boolean isInwayNavBarEnabled(Context context) {
++        return !DeviceFormFactor.isNonMultiDisplayContextOnTablet(context)
++                && !DeviceInfo.isAutomotive();
++    }
++
+     public static boolean isToolbarUiRefactorEnabled(Context context) {
+         return !DeviceFormFactor.isNonMultiDisplayContextOnTablet(context)
+                 && !DeviceInfo.isAutomotive()
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+index a8b196ee9..a34780579 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -172,6 +172,7 @@ public class ToolbarPhone extends ToolbarLayout
+     private ImageView mHomeButton;
+     private View mToolbarBackButton;
+     private @Nullable BackButtonCoordinator mBackButtonCoordinator;
++    private @Nullable ForwardButtonCoordinator mForwardButtonCoordinator;
+ 
+     @ViewDebug.ExportedProperty(category = "chrome")
+     protected int mTabSwitcherState;
+@@ -386,7 +387,9 @@ public class ToolbarPhone extends ToolbarLayout
+ 
+             mToolbarButtonsContainer = findViewById(R.id.toolbar_buttons);
+             mHomeButton = findViewById(R.id.home_button);
+-            mToolbarBackButton = findViewById(R.id.back_button);
++            // inway: back and forward live in one group; layout code treats it as the back button.
++            View navGroup = findViewById(R.id.inway_nav_group);
++            mToolbarBackButton = navGroup != null ? navGroup : findViewById(R.id.back_button);
+ 
+             mToolbarBackground =
+                     new ColorDrawable(getToolbarColorForVisualState(VisualState.NORMAL));
+@@ -451,6 +454,7 @@ public class ToolbarPhone extends ToolbarLayout
+         mUserEducationHelper = userEducationHelper;
+         mTrackerSupplier = trackerSupplier;
+         mBackButtonCoordinator = backButtonCoordinator;
++        mForwardButtonCoordinator = forwardButtonCoordinator;
+         mUseAdjustedTintColorForNtp =
+                 NtpCustomizationUtils.shouldAdjustIconTintForNtp(windowAndroid, /* isLff= */ false);
+ 
+@@ -1289,6 +1293,8 @@ public class ToolbarPhone extends ToolbarLayout
+             mBackButtonCoordinator.setVisibility(
+                     toolbarButtonVisibility == VISIBLE && showBackButtonOutside);
+         }
++        updateInwayNavGroupVisibility(
++                toolbarButtonVisibility == VISIBLE && showBackButtonOutside ? VISIBLE : GONE);
+ 
+         updateLocationBarLayoutForExpansionAnimation();
+     }
+@@ -2145,23 +2151,36 @@ public class ToolbarPhone extends ToolbarLayout
+             mBackButtonCoordinator.setHasSpaceToShow(true);
+             mBackButtonCoordinator.setVisibility(showBackButtonOutside);
+         }
++        updateInwayNavGroupVisibility(showBackButtonOutside ? VISIBLE : GONE);
++        if (mForwardButtonCoordinator != null) mForwardButtonCoordinator.updateEnabled();
+ 
+         updateMenuButtonVisibility();
+ 
+         if (getTabSwitcherButtonCoordinator() != null) {
+-            getTabSwitcherButtonCoordinator().setHasSpaceToShow(!shouldModifyToolbarButtons);
++            getTabSwitcherButtonCoordinator()
++                    .setHasSpaceToShow(
++                            !shouldModifyToolbarButtons
++                                    && !ToolbarVariationUtils.isInwayNavBarEnabled(getContext()));
+         }
+     }
+ 
+     private boolean shouldShowBackButtonOutside() {
+-        return ToolbarVariationUtils.shouldModifyToolbarButtons(
+-                        getContext(), isNtpVisualState(mVisualState))
+-                && ToolbarVariationUtils.isToolbarUiRefactorEnabled(getContext())
+-                && !ToolbarVariationUtils.shouldBackButtonBeInOmnibox()
++        boolean upstream =
++                ToolbarVariationUtils.shouldModifyToolbarButtons(
++                                getContext(), isNtpVisualState(mVisualState))
++                        && ToolbarVariationUtils.isToolbarUiRefactorEnabled(getContext())
++                        && !ToolbarVariationUtils.shouldBackButtonBeInOmnibox();
++        return (upstream || ToolbarVariationUtils.isInwayNavBarEnabled(getContext()))
+                 && !isLocationBarShownInNtp()
+                 && !urlHasFocus();
+     }
+ 
++    /** inway: keeps the back/forward group in step with the back button. */
++    private void updateInwayNavGroupVisibility(int visibility) {
++        if (mToolbarBackButton.getId() != R.id.inway_nav_group) return;
++        mToolbarBackButton.setVisibility(visibility);
++    }
++
+     @Override
+     public void onTintChanged(
+             @Nullable ColorStateList tint,
