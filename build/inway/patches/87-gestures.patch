@@ -1,0 +1,344 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 410d32c..1d47001 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -1474,6 +1474,10 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+         return mLayoutManager != null;
+     }
+ 
++    public void openInwayTabs() {
++        onTabSwitcherClicked();
++    }
++
+     private void onTabSwitcherClicked() {
+         Profile profile = mTabModelProfileSupplier.get();
+         if (profile != null) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java
+index f3bc5b8..5d57bb5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java
+@@ -276,6 +276,16 @@ public class InwayHomeView extends FrameLayout {
+                     hideKeyboard();
+                     rebuild();
+                 });
++        TextView tabs = pill("Tabs", PILL_BG, TEXT, false);
++        tabs.setContentDescription("Show all tabs");
++        tabs.setOnClickListener(v -> {
++            android.app.Activity activity = ContextUtils.activityFromContext(getContext());
++            if (activity instanceof org.chromium.chrome.browser.ChromeTabbedActivity browser) {
++                browser.openInwayTabs();
++            }
++        });
++        top.addView(tabs, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
++        top.addView(new View(getContext()), new LinearLayout.LayoutParams(0, 1, 1f));
+         top.addView(
+                 edit,
+                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+index d1cd67c..8db510e 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+@@ -64,6 +64,8 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+     private final Callback<Integer> mMenuAction;
+     private final ViewGroup mToolbar;
+     private final HandleView mHandle;
++    private final TextView mTabsButton;
++    private int mLastCount = -1;
+     private final BrowserControlsManager mControls;
+     private final BrowserControlsStateProviderObserver mControlsObserver =
+             new BrowserControlsStateProviderObserver();
+@@ -119,6 +121,15 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         // The handle sits in the bar's own top padding.
+         mToolbar.setClipToPadding(false);
+         mToolbar.addView(mHandle, lp);
++        mTabsButton = new TextView(activity);
++        mTabsButton.setGravity(Gravity.CENTER);
++        mTabsButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++        mTabsButton.setTextColor(0xFFF4F4F4);
++        mTabsButton.setOnClickListener(v -> mMenuAction.onResult(R.id.inway_tabs_menu_id));
++        FrameLayout.LayoutParams tabsParams = new FrameLayout.LayoutParams(
++                dp(84), dp(44), Gravity.TOP | Gravity.END);
++        tabsParams.topMargin = -dp(44);
++        mToolbar.addView(mTabsButton, tabsParams);
+ 
+         // inway: while the bar is scrolled away (or hidden on the home page) only a 96x5dp handle
+         // stays at the bottom edge; tapping or pulling it brings the bar back.
+@@ -220,6 +231,13 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+     private boolean layoutHome() {
+         Tab tab = mActivityTabProvider.get();
+         String url = tab == null ? "" : tab.getUrl().getSpec();
++        int count = mTabModelSelector.getCurrentModel().getCount();
++        if (mLastCount != count) {
++            mLastCount = count;
++            mTabsButton.setText("Tabs  " + count);
++            mTabsButton.setContentDescription("Show all tabs, " + count + " open");
++        }
++        mTabsButton.setVisibility(mAddressFocused ? View.GONE : View.VISIBLE);
+         if (!url.equals(mLastAddress)) {
+             mLastAddress = url;
+             scheduleIdle();
+@@ -333,6 +351,7 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         mActivityTabProvider.asObservable().removeObserver(mTabCallback);
+         mLifecycleDispatcher.unregister(this);
+         mToolbar.removeView(mHandle);
++        mToolbar.removeView(mTabsButton);
+         mControls.removeObserver(mControlsObserver);
+         mToolbar.getViewTreeObserver().removeOnPreDrawListener(mHomeLayout);
+         org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.sInwayUrlFocusListener = null;
+@@ -375,6 +394,7 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+                 showRow();
+             } else {
+                 dismissRow();
++                hideOnPull();
+             }
+         } else if (Math.abs(dx) > slop) {
+             dismissRow();
+@@ -394,6 +414,14 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         }
+     }
+ 
++    private void hideOnPull() {
++        Tab tab = mActivityTabProvider.get();
++        if (tab == null || mAddressFocused || !isBarAtBottom()) return;
++        TabStateBrowserControlsVisibilityDelegate.setInwayHomeBarShown(false);
++        TabStateBrowserControlsVisibilityDelegate.setInwayIdle(tab, true);
++        mToolbar.invalidate();
++    }
++
+     private void switchToLastTab() {
+         if (mLastTabId == Tab.INVALID_TAB_ID
+                 || mTabModelSelector.getModelForTabId(mLastTabId) == null) {
+@@ -468,6 +496,8 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+             row.setBackground(null);
+             row.setPadding(pad, dp(10), pad, pad);
+             View controls = new View(context) {
++                private boolean mOnHandle;
++                private float mStartY;
+                 @Override
+                 protected void onDraw(Canvas canvas) {
+                     mToolbar.draw(canvas);
+@@ -475,8 +505,20 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+ 
+                 @Override
+                 public boolean onTouchEvent(MotionEvent event) {
+-                    if (event.getY() < dp(44) && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+-                        dismissRow();
++                    int action = event.getActionMasked();
++                    if (action == MotionEvent.ACTION_DOWN) {
++                        mOnHandle = event.getY() < dp(44);
++                        mStartY = event.getRawY();
++                    }
++                    if (mOnHandle) {
++                        if (action == MotionEvent.ACTION_UP) {
++                            dismissRow();
++                            if (event.getRawY() - mStartY > dp(20)) {
++                                hideOnPull();
++                            } else if (event.getX() > getWidth() - dp(84)) {
++                                mTabsButton.performClick();
++                            }
++                        }
+                         return true;
+                     }
+                     MotionEvent copy = MotionEvent.obtain(event);
+diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
+index e58b2f9..44e9924 100644
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/LocationBarMediator.java
+@@ -1477,7 +1477,11 @@ class LocationBarMediator
+         connectObservers();
+ 
+         UrlBarData data = getUrlBarDataForCurrentInput(mCurrentInput);
+-        if (wasFocus) {
++        if (wasFocus || (mCurrentInput.isInZeroPrefixContext()
++                && TextUtils.isEmpty(mCurrentInput.getUserText())
++                && mLocationBarDataProvider.getCurrentGurl() != null
++                && ("https".equals(mLocationBarDataProvider.getCurrentGurl().getScheme())
++                        || "http".equals(mLocationBarDataProvider.getCurrentGurl().getScheme())))) {
+             data = mLocationBarDataProvider.getUrlBarData();
+             GURL url = mLocationBarDataProvider.getUrlBarData().url;
+             if (url != null && mTemplateUrlServiceSupplier.get() != null) {
+@@ -3151,7 +3155,7 @@ class LocationBarMediator
+ 
+     @Override
+     public boolean allowKeyboardLearning() {
+-        return !mLocationBarDataProvider.isOffTheRecord();
++        return false;
+     }
+ 
+     @Override
+diff --git a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/AutocompleteMediator.java b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/AutocompleteMediator.java
+index 628084b..12d605d 100644
+--- a/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/AutocompleteMediator.java
++++ b/chrome/browser/ui/android/omnibox/java/src/org/chromium/chrome/browser/omnibox/suggestions/AutocompleteMediator.java
+@@ -29,7 +29,6 @@ import org.chromium.base.supplier.ObservableSuppliers;
+ import org.chromium.base.supplier.SettableNonNullObservableSupplier;
+ import org.chromium.base.task.PostTask;
+ import org.chromium.base.task.TaskTraits;
+-import org.chromium.build.BuildConfig;
+ import org.chromium.build.annotations.EnsuresNonNullIf;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+@@ -70,8 +69,6 @@ import org.chromium.chrome.browser.ui.side_ui.SideUiObserver;
+ import org.chromium.chrome.browser.ui.side_ui.SideUiStateProvider;
+ import org.chromium.chrome.browser.ui.theme.BrandedColorScheme;
+ import org.chromium.chrome.browser.ui.vertical_tabs.VerticalTabUtils;
+-import org.chromium.chrome.browser.url_constants.UrlConstantResolver;
+-import org.chromium.components.metrics.OmniboxEventProtosIntDef.PageClassification;
+ import org.chromium.components.omnibox.AutocompleteInput;
+ import org.chromium.components.omnibox.AutocompleteInput.AutocompleteState;
+ import org.chromium.components.omnibox.AutocompleteInput.RefineActionUsage;
+@@ -106,7 +103,6 @@ import org.chromium.url.GURL;
+ 
+ import org.chromium.chrome.browser.flags.ChromeFeatureList;
+ 
+-import java.util.List;
+ import java.util.function.Supplier;
+ 
+ /**
+@@ -421,45 +417,15 @@ class AutocompleteMediator
+         }
+     }
+ 
+-    /** Kicks off a zero-suggest request. */
++    /** Empty input must not expose recently visited pages or cached carousels. */
+     void startZeroSuggest() {
+         if (!isInInputSession()) return;
+-
+-        if (OmniboxFeatures.sServeJavaCachedZeroSuggest.isEnabled()) {
+-            // Serve suggestions anticipating higher latency from the server?
+-            serveCachedZeroSuggest(mAutocompleteInput);
+-        }
+-
+-        fetchZeroSuggest();
+-    }
+-
+-    /** Save AutocompleteResult to Cache for early serving. */
+-    private void maybeCacheResult(AutocompleteResult result) {
+-        if (!isInInputSession()
+-                || !mAutocompleteInput.isInCacheableContext()
+-                || result.isFromCachedResult()) {
+-            return;
+-        }
+-
+-        CachedZeroSuggestionsManager.saveToCache(
+-                mAutocompleteInput.getPageClassification(), result);
++        mNewOmniboxEditSessionTimestamp = -1;
++        clearSuggestions();
+     }
+ 
+-    /**
+-     * Show cached zero suggest results. Enables Autocomplete subsystem to offer most recently
+-     * presented suggestions in the event where Native counterpart is not yet initialized.
+-     *
+-     * @param input The AutocompleteInput for which to show cached suggestions.
+-     */
+     public void serveCachedZeroSuggest(AutocompleteInput input) {
+-        if (input == null || !input.isInCacheableContext()) {
+-            return;
+-        }
+-
+-        showSuggestions(
+-                input,
+-                CachedZeroSuggestionsManager.readFromCache(input.getPageClassification()),
+-                true);
++        // Inway never displays cached URLs on focus.
+     }
+ 
+     /** Notify the mediator that a item selection is pending and should be accepted. */
+@@ -469,6 +435,7 @@ class AutocompleteMediator
+ 
+     /** Signals that native initialization has completed. */
+     void onNativeInitialized() {
++        CachedZeroSuggestionsManager.eraseCachedData();
+         mDropdownViewInfoListManager.onNativeInitialized();
+         mDropdownViewInfoListBuilder.onNativeInitialized();
+     }
+@@ -1177,13 +1144,7 @@ class AutocompleteMediator
+ 
+     @Override
+     public void onSuggestionsReceived(AutocompleteResult autocompleteResult, boolean isFinal) {
+-        // Persist AutocompleteResult in cache even if the interaction has just finished.
+-        // This allows us to cache most up-to-date information even after navigation was initiated.
+-        if (isFinal && !autocompleteResult.getSuggestionsList().isEmpty()) {
+-            maybeCacheResult(autocompleteResult);
+-        }
+-
+-        if (!isInInputSession()) return;
++        if (!isInInputSession() || mAutocompleteInput.isInZeroPrefixContext()) return;
+ 
+         if (PreloadingFeatureMap.getInstance().shouldPrewarmOnAutocomplete()) {
+             Tab tab = mDataProvider.getTab();
+@@ -1811,22 +1772,6 @@ class AutocompleteMediator
+                 () -> autocomplete.startPrefetch(dataProvider.getWebContents(), input));
+     }
+ 
+-    /**
+-     * Make a zero suggest request if: - The URL bar has focus. - The the tab/overview is not
+-     * incognito. This method should not be called directly. Schedule execution using
+-     * postAutocompleteRequest.
+-     */
+-    private void fetchZeroSuggest() {
+-        // Reset "edited" state in the omnibox if zero suggest is triggered -- new edits
+-        // now count as a new session.
+-        mNewOmniboxEditSessionTimestamp = -1;
+-        startMeasuringSuggestionRequestToUiModelTime();
+-
+-        if (!isInInputSession()) return;
+-        mAutocomplete.startZeroSuggest(
+-                mSessionState.getContextualTasksWebContents(), mAutocompleteInput);
+-    }
+-
+     /** Update whether the Omnibox session is active. */
+     @VisibleForTesting
+     void propagateOmniboxSessionStateChange(boolean isActive) {
+@@ -2238,49 +2183,7 @@ class AutocompleteMediator
+ 
+     @Override
+     public void onPauseWithNative() {
+-        // IMPORTANT:
+-        // Test builds often mock AutocompleteController. This mock object may be defunct when we
+-        // this code is reached. Do not execute this code as part of integration tests as it will
+-        // attempt to interact with dead mocks.
+-        if (BuildConfig.IS_FOR_TEST) return;
+-
+-        // Detect the window focus has changed. This may be due to the user entering app switcher,
+-        // pressing the home screen, or, in windowed/split screen mode, user interacting with a
+-        // different app. This gives us enough head room to retrieve and cache relevant information.
+-        // Note: onPause and onUserLeaveHint happen much too late.
+-        if (!OmniboxFeatures.isJumpStartOmniboxEnabled()) return;
+-
+-        // Abort early if Autocomplete has not initialized yet.
+-        if (!isInInputSession()) return;
+-
+-        // Default page context to prefetch suggestions for.
+-        GURL pageUrl = UrlConstantResolver.getOriginalNtpGurl();
+-        @PageClassification
+-        int pageClass = PageClassification.INSTANT_NTP_WITH_OMNIBOX_AS_STARTING_FOCUS;
+-
+-        // Preserve current page context for Jump-start Omnibox feature.
+-        if (OmniboxFeatures.sJumpStartOmniboxCoverRecentlyVisitedPage.getValue()) {
+-            pageUrl = mAutocompleteInput.getPageUrl();
+-            pageClass = mAutocompleteInput.getPageClassification();
+-
+-            var currentContext = CachedZeroSuggestionsManager.readJumpStartContext();
+-            if (currentContext.pageClass == pageClass && currentContext.url.equals(pageUrl)) {
+-                return;
+-            }
+-
+-            // The context has changed. Avoid showing stale suggestions.
+-            CachedZeroSuggestionsManager.saveJumpStartContext(
+-                    new CachedZeroSuggestionsManager.JumpStartContext(pageUrl, pageClass));
+-            CachedZeroSuggestionsManager.eraseCachedSuggestionsByPageClass(pageClass);
+-        }
+-        var input = new AutocompleteInput(OmniboxFocusReason.OMNIBOX_TAP);
+-        input.setPageUrl(pageUrl);
+-        input.setPageClassification(pageClass);
+-
+-        // Retrieve suggestions related to the most recently visited page.
+-        // This is a best-effort action and may not always work (e.g. if Chrome gets killed or
+-        // swiped away before we manage to retrieve and persist the information).
+-        mAutocomplete.startZeroSuggest(mSessionState.getContextualTasksWebContents(), input);
++        // Never persist the current page as a jump-start suggestion.
+     }
+ 
+     private void setFuseboxAttachmentModelList(
