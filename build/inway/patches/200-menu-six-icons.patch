@@ -1,0 +1,85 @@
+diff --git a/chrome/browser/ui/android/appmenu/internal/java/res/layout/icon_row_menu_item.xml b/chrome/browser/ui/android/appmenu/internal/java/res/layout/icon_row_menu_item.xml
+index 366df21..088ff7b 100644
+--- a/chrome/browser/ui/android/appmenu/internal/java/res/layout/icon_row_menu_item.xml
++++ b/chrome/browser/ui/android/appmenu/internal/java/res/layout/icon_row_menu_item.xml
+@@ -79,4 +79,17 @@ found in the LICENSE file.
+             android:layout_gravity="center"
+             style="@style/OverflowMenuButton"/>
+     </FrameLayout>
+-</LinearLayout>
+\ No newline at end of file
++
++    <FrameLayout
++        android:id="@+id/button_wrapper_six"
++        android:layout_width="0dp"
++        android:layout_height="match_parent"
++        android:layout_weight="1">
++        <com.google.android.material.button.MaterialButton
++            android:id="@+id/button_six"
++            android:layout_width="?attr/minInteractTargetSize"
++            android:layout_height="?attr/minInteractTargetSize"
++            android:layout_gravity="center"
++            style="@style/OverflowMenuButton"/>
++    </FrameLayout>
++</LinearLayout>
+diff --git a/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuItemViewBinder.java b/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuItemViewBinder.java
+index 5d90f4b..54c47d8 100644
+--- a/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuItemViewBinder.java
++++ b/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuItemViewBinder.java
+@@ -44,7 +44,12 @@ import org.chromium.ui.widget.ChromeImageButton;
+ class AppMenuItemViewBinder {
+     /** IDs of all of the buttons in icon_row_menu_item.xml. */
+     private static final int[] BUTTON_IDS = {
+-        R.id.button_one, R.id.button_two, R.id.button_three, R.id.button_four, R.id.button_five
++        R.id.button_one,
++        R.id.button_two,
++        R.id.button_three,
++        R.id.button_four,
++        R.id.button_five,
++        R.id.button_six
+     };
+ 
+     /** IDs of all of the buttons wrappers in icon_row_menu_item.xml. */
+@@ -53,7 +58,8 @@ class AppMenuItemViewBinder {
+         R.id.button_wrapper_two,
+         R.id.button_wrapper_three,
+         R.id.button_wrapper_four,
+-        R.id.button_wrapper_five
++        R.id.button_wrapper_five,
++        R.id.button_wrapper_six
+     };
+ 
+     private static final View.AccessibilityDelegate sAccessibilityDelegate =
+@@ -250,8 +256,9 @@ class AppMenuItemViewBinder {
+                     model.get(AppMenuItemProperties.CLICK_HANDLER);
+ 
+             int numItems = iconList.size();
+-            MaterialButton[] buttons = new MaterialButton[numItems];
+-            for (int i = 0; i < 5; i++) {
++            // inway: the row holds six buttons (back, forward, reload, bookmark, download, info).
++            MaterialButton[] buttons = new MaterialButton[Math.min(numItems, BUTTON_IDS.length)];
++            for (int i = 0; i < BUTTON_IDS.length; i++) {
+                 View buttonWrapper = view.findViewById(BUTTON_WRAPPER_IDS[i]);
+                 MaterialButton button = buttonWrapper.findViewById(BUTTON_IDS[i]);
+                 if (i < numItems) {
+diff --git a/chrome/browser/ui/android/appmenu/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuUtil.java b/chrome/browser/ui/android/appmenu/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuUtil.java
+index 5f8871f..65acb6c 100644
+--- a/chrome/browser/ui/android/appmenu/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuUtil.java
++++ b/chrome/browser/ui/android/appmenu/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenuUtil.java
+@@ -88,6 +88,7 @@ public class AppMenuUtil {
+             final int startDelay = ENTER_ITEM_ADDL_DELAY_MS * i;
+ 
+             View view = buttons[i];
++            if (view == null) continue; // inway: a missing button must not abort the animation
+             Animator alpha = ObjectAnimator.ofFloat(view, View.ALPHA, 0.f, 1.f);
+             Animator translate = ObjectAnimator.ofFloat(view, View.TRANSLATION_X, offsetXPx, 0);
+             alpha.setStartDelay(startDelay);
+@@ -110,7 +111,7 @@ public class AppMenuUtil {
+                     @Override
+                     public void onAnimationStart(Animator animation) {
+                         for (int i = 0; i < maxViewsToAnimate; i++) {
+-                            buttons[i].setAlpha(0.f);
++                            if (buttons[i] != null) buttons[i].setAlpha(0.f);
+                         }
+                     }
+                 });

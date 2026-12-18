@@ -2,3 +2,4 @@ Apply the .patch files in this folder in name order (ls | sort), on top of the C
 after block-google-services.sh and customize.sh. Server numbering for reference:
 80-inway-ui = server patches 80..130 combined; 81..88 = server 131..138; 89..92 = server 139..142.
 150 must come before 151. 161 is written but was never compiled.
+200-menu-six-icons: fixes the blank menu tiles (six icon buttons in the top row, never crash on a missing one). Applies on stock Chromium, independent of the other patches; apply it last.
