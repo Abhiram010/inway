@@ -1,0 +1,16 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+index 5e410ab..5052fb8 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+@@ -924,8 +924,9 @@ public class NewTabPage
+         }
+ 
+         if (mInwayHomeView != null
+-                && ChromeFeatureList.sMoveTopToolbarToBottom.isEnabled()
+-                && !TabStateBrowserControlsVisibilityDelegate.isInwayHomeBarShown()) {
++                && ChromeFeatureList.sMoveTopToolbarToBottom.isEnabled()) {
++            // The address editor is an overlay. Never leave a toolbar-sized spacer behind
++            // when the keyboard closes without another controls-offset callback.
+             bottomMargin = 0;
+         }
+         if (topMargin != layoutParams.topMargin || bottomMargin != layoutParams.bottomMargin) {
