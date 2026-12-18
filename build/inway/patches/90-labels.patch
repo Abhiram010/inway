@@ -1,0 +1,40 @@
+diff --git a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
+index 60ba917..e45a576 100644
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
+@@ -839,11 +839,11 @@ public class TabListCoordinator implements PriceWelcomeMessageProvider, DestroyO
+                 ? Math.max(1, Math.min(Math.round(available * 0.80f), 360 * densityUnit))
+                 : available / layoutManager.getSpanCount();
+         final int cardHeightPx = recents
+-                ? Math.max(1, Math.min(Math.round(cardWidthPx * 1.65f),
++                ? Math.max(1, Math.min(Math.round(cardWidthPx * 2.12f),
+                         mRecyclerView.getHeight() > 0
+                                 ? mRecyclerView.getHeight() - mRecyclerView.getPaddingTop()
+                                         - mRecyclerView.getPaddingBottom() - 12 * densityUnit
+-                                : Math.round(cardWidthPx * 1.65f)))
++                                : Math.round(cardWidthPx * 2.12f)))
+                 : TabUtils.deriveGridCardHeight(
+                         cardWidthPx, mActivity, mBrowserControlsStateProvider);
+ 
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryManager.java b/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryManager.java
+index b2b0404..b9fa6d4 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryManager.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/history/HistoryManager.java
+@@ -338,8 +338,7 @@ public class HistoryManager
+                             R.string.history_manager_app_specific_empty_state_description,
+                             mContentManager.getAppInfoCache().get(mAppId).label);
+         } else {
+-            descText =
+-                    res.getString(R.string.history_manager_empty_state_view_or_clear_page_visited);
++            descText = "Visited links are not saved. Cookies and site data keep you signed in.";
+         }
+ 
+         mEmptyView =
+@@ -349,6 +348,7 @@ public class HistoryManager
+         View emptyRoot = (View) mEmptyView.getParent();
+         View emptyIcon = emptyRoot.findViewById(R.id.empty_state_icon);
+         if (emptyIcon != null) emptyIcon.setVisibility(View.GONE);
++        if (!mLaunchedForApp) mEmptyView.setText("Browsing history is off");
+         mEmptyView.setTextColor(0xFFF4F4F4);
+         mEmptyView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16);
+         mEmptyView.setTypeface(android.graphics.Typeface.DEFAULT);

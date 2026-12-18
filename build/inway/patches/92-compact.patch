@@ -1,0 +1,195 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
+index 5adc441..2319d4a 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
+@@ -186,9 +186,10 @@ public class SplitViewCoordinator implements BottomControlsLayer, LayoutStateObs
+                 contentView,
+                 paneWindow,
+                 WebContents.createDefaultInternalsHolder());
++        ThinWebViewConstraints constraints = new ThinWebViewConstraints();
++        constraints.supportsOpacity = true;
+         ThinWebView thinWebView =
+-                ThinWebViewFactory.create(
+-                        mActivity, new ThinWebViewConstraints(), paneWindow);
++                ThinWebViewFactory.create(mActivity, constraints, paneWindow);
+         thinWebView.attachWebContents(
+                 webContents, contentView, new ThinWebViewAttachParams.Builder().build());
+         mWebContents = webContents;
+@@ -462,6 +463,8 @@ public class SplitViewCoordinator implements BottomControlsLayer, LayoutStateObs
+ 
+     @Override
+     public void onBrowserControlsOffsetUpdate(int layerYOffset) {
+-        if (mPane != null) mPane.setTranslationY(layerYOffset);
++        // This pane is a bottom-gravity child of the coordinator, outside the
++        // translated controls container. Positive offsets would move it offscreen.
++        if (mPane != null) mPane.setTranslationY(Math.min(0, layerYOffset));
+     }
+ }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+index 1b1e7c9..2f7200b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -380,7 +380,7 @@ public class TabbedAppMenuPropertiesDelegate extends AppMenuPropertiesDelegateIm
+                 iconModels.add(buildPageInfoModel(currentTab));
+             }
+ 
+-            if (!inwayBar) iconModels.add(buildReloadModel(currentTab));
++            iconModels.add(buildReloadModel(currentTab));
+ 
+             modelList.add(
+                     new MVCListAdapter.ListItem(
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+index 2b35383..c5b088d 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+@@ -65,6 +65,7 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+     private final ViewGroup mToolbar;
+     private final HandleView mHandle;
+     private final TextView mTabsButton;
++    private final ImageView mMenuButton;
+     private int mLastCount = -1;
+     private boolean mWasPrivate;
+ 
+@@ -135,12 +136,33 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         mTabsButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+         mTabsButton.setTextColor(0xFFF4F4F4);
+         mTabsButton.setOnClickListener(v -> mMenuAction.onResult(R.id.inway_tabs_menu_id));
++        mTabsButton.setSingleLine(true);
++        mTabsButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++        mTabsButton.setIncludeFontPadding(false);
++        mMenuButton = new ImageView(activity);
++        mMenuButton.setImageResource(R.drawable.ic_inway_menu_lines);
++        mMenuButton.setColorFilter(0xFFF4F4F4);
++        mMenuButton.setPadding(dp(11), dp(11), dp(11), dp(11));
++        mMenuButton.setContentDescription(activity.getString(R.string.inway_bar_menu));
++        mMenuButton.setOnClickListener(v -> mMenuAction.onResult(R.id.show_menu));
++        View left = mTabsButton;
++        View right = mMenuButton;
+         ViewGroup nav = mToolbar.findViewById(R.id.inway_nav_group);
+         if (nav != null) {
+-            mTabsButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+-            mTabsButton.setSingleLine(true);
+-            nav.addView(mTabsButton, new LinearLayout.LayoutParams(
+-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++            left.setTag(R.id.inway_nav_group, Boolean.TRUE);
++            nav.addView(left, new LinearLayout.LayoutParams(dp(44), dp(44)));
++        }
++        ViewGroup actions = mToolbar.findViewById(R.id.toolbar_buttons);
++        if (actions != null) {
++            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(44), dp(44));
++            params.gravity = Gravity.CENTER_VERTICAL;
++            params.setMarginStart(dp(8));
++            params.setMarginEnd(dp(12));
++            GradientDrawable tile = new GradientDrawable();
++            tile.setCornerRadius(dp(12));
++            tile.setColor(0xFF3E3E40);
++            right.setBackground(tile);
++            actions.addView(right, 0, params);
+         }
+ 
+         // inway: while the bar is scrolled away (or hidden on the home page) only a 96x5dp handle
+@@ -248,10 +270,18 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         if (mLastCount != count || incognito != mWasPrivate) {
+             mWasPrivate = incognito;
+             mLastCount = count;
+-            mTabsButton.setText(tabLabel(count, incognito));
+-            mTabsButton.setContentDescription("Show all tabs, " + count + " open");
++            mTabsButton.setText(count > 99 ? "99+" : Integer.toString(count));
++            mTabsButton.setContentDescription(tabLabel(count, incognito));
++            GradientDrawable outline = new GradientDrawable();
++            int tint = incognito ? 0xFFD4B5FF : 0xFFF4F4F4;
++            outline.setStroke(dp(1.7f), tint);
++            outline.setCornerRadius(dp(5));
++            mTabsButton.setTextColor(tint);
++            mTabsButton.setBackground(new android.graphics.drawable.InsetDrawable(outline, dp(10)));
++            mTabsButton.setPadding(0, 0, 0, 0);
+         }
+         mTabsButton.setVisibility(mAddressFocused ? View.GONE : View.VISIBLE);
++        mMenuButton.setVisibility(mAddressFocused ? View.GONE : View.VISIBLE);
+         if (!url.equals(mLastAddress)) {
+             mLastAddress = url;
+             scheduleIdle();
+@@ -366,6 +396,7 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         mLifecycleDispatcher.unregister(this);
+         mToolbar.removeView(mHandle);
+         if (mTabsButton.getParent() instanceof ViewGroup nav) nav.removeView(mTabsButton);
++        if (mMenuButton.getParent() instanceof ViewGroup parentMenu) parentMenu.removeView(mMenuButton);
+         mControls.removeObserver(mControlsObserver);
+         mToolbar.getViewTreeObserver().removeOnPreDrawListener(mHomeLayout);
+         org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.sInwayUrlFocusListener = null;
+@@ -489,17 +520,17 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         row.addView(
+                 makeButton(
+                         context,
+-                        R.drawable.ic_inway_read_mode,
+-                        R.string.inway_bar_read_mode,
+-                        R.id.reader_mode_menu_id));
++                        R.drawable.ic_inway_m_history,
++                        R.string.menu_history,
++                        R.id.open_history_menu_id));
+         View gap = new View(context);
+         row.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
+         row.addView(
+                 makeButton(
+                         context,
+-                        R.drawable.ic_inway_menu_lines,
+-                        R.string.inway_bar_menu,
+-                        R.id.show_menu));
++                        R.drawable.ic_inway_read_mode,
++                        R.string.inway_bar_read_mode,
++                        R.id.reader_mode_menu_id));
+ 
+         View panel = row;
+         if (atBottom) {
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+index b862ff2..ba7122c 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -984,7 +984,7 @@ public class ToolbarPhone extends ToolbarLayout
+     /** rgba(255,255,255,0.11) over the bar colour, opaque for the location bar drawable. */
+     private static final @ColorInt int INWAY_PILL_COLOR = 0xFF3E3E40;
+ 
+-    private @Nullable GradientDrawable mInwayReloadTile;
++    
+     private @Nullable Paint mInwayPanelPaint;
+ 
+     private boolean isInwayTiles() {
+@@ -1019,7 +1019,7 @@ public class ToolbarPhone extends ToolbarLayout
+                 && group.getTag(R.id.inway_nav_group) == null) {
+             group.setTag(R.id.inway_nav_group, Boolean.TRUE);
+             ViewGroup.LayoutParams glp = group.getLayoutParams();
+-            glp.width = inwayDp(89);
++            glp.width = inwayDp(44);
+             glp.height = inwayDp(44);
+             if (glp instanceof android.widget.FrameLayout.LayoutParams flp) {
+                 flp.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
+@@ -1032,26 +1032,15 @@ public class ToolbarPhone extends ToolbarLayout
+             // for lifecycle callbacks. Only the tab switcher occupies this tile.
+             for (int i = 0; i < navGroup.getChildCount(); i++) {
+                 View child = navGroup.getChildAt(i);
+-                if (child instanceof android.widget.TextView) continue;
++                if (child.getTag(R.id.inway_nav_group) != null) continue;
+                 child.setLayoutParams(new android.widget.LinearLayout.LayoutParams(0, 0));
+                 child.setVisibility(View.GONE);
+                 child.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+             }
+         }
+         View reload = findViewById(R.id.refresh_button);
+-        if (reload != null && reload.getTag(R.id.refresh_button) == null) {
+-            reload.setTag(R.id.refresh_button, Boolean.TRUE);
+-            android.widget.LinearLayout.LayoutParams rlp =
+-                    new android.widget.LinearLayout.LayoutParams(inwayDp(89), inwayDp(44));
+-            rlp.gravity = Gravity.CENTER_VERTICAL;
+-            rlp.setMarginStart(inwayDp(8));
+-            rlp.setMarginEnd(inwayDp(12));
+-            reload.setLayoutParams(rlp);
+-        }
+-        // The reload button's own binder may reset its background; keep the tile.
+-        if (reload != null) {
+-            if (mInwayReloadTile == null) mInwayReloadTile = inwayTile();
+-            if (reload.getBackground() != mInwayReloadTile) reload.setBackground(mInwayReloadTile);
++        if (reload != null && reload.getVisibility() != View.GONE) {
++            reload.setVisibility(View.GONE);
+         }
+         View extensions = findViewById(R.id.extensions_toolbar_container);
+         if (extensions != null && extensions.getVisibility() != View.GONE) {

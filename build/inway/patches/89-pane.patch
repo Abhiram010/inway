@@ -1,0 +1,170 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
+index fc34da5..5adc441 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
+@@ -80,7 +80,7 @@ public class SplitViewCoordinator implements BottomControlsLayer, LayoutStateObs
+             new WeakHashMap<>();
+ 
+     private final Activity mActivity;
+-    private final WindowAndroid mWindowAndroid;
++    private @Nullable WindowAndroid mPaneWindow;
+     private final BottomControlsStacker mStacker;
+     private final ActivityTabProvider mTabProvider;
+     private final @Nullable TabModelSelector mTabModelSelector;
+@@ -104,7 +104,6 @@ public class SplitViewCoordinator implements BottomControlsLayer, LayoutStateObs
+             @Nullable TabModelSelector tabModelSelector,
+             @Nullable LayoutStateProvider layoutStateProvider) {
+         mActivity = activity;
+-        mWindowAndroid = windowAndroid;
+         mStacker = stacker;
+         mTabProvider = tabProvider;
+         mTabModelSelector = tabModelSelector;
+@@ -176,16 +175,20 @@ public class SplitViewCoordinator implements BottomControlsLayer, LayoutStateObs
+         WebContents webContents =
+                 WebContentsFactory.createWebContents(
+                         tab.getProfile(), /* initiallyHidden= */ false, false);
++        // A compositor must have a unique root window. Sharing the tab's window
++        // triggers a fatal native check when the second compositor attaches.
++        WindowAndroid paneWindow = new WindowAndroid(mActivity, /* occlusionTrackingAllowed= */ false);
++        mPaneWindow = paneWindow;
+         ContentView contentView = ContentView.createContentView(mActivity, webContents);
+         webContents.setDelegates(
+                 VersionInfo.getProductVersion(),
+                 ViewAndroidDelegate.createBasicDelegate(contentView),
+                 contentView,
+-                mWindowAndroid,
++                paneWindow,
+                 WebContents.createDefaultInternalsHolder());
+         ThinWebView thinWebView =
+                 ThinWebViewFactory.create(
+-                        mActivity, new ThinWebViewConstraints(), mWindowAndroid);
++                        mActivity, new ThinWebViewConstraints(), paneWindow);
+         thinWebView.attachWebContents(
+                 webContents, contentView, new ThinWebViewAttachParams.Builder().build());
+         mWebContents = webContents;
+@@ -235,6 +238,8 @@ public class SplitViewCoordinator implements BottomControlsLayer, LayoutStateObs
+         mThinWebView = null;
+         if (mWebContents != null) mWebContents.destroy();
+         mWebContents = null;
++        if (mPaneWindow != null) mPaneWindow.destroy();
++        mPaneWindow = null;
+     }
+ 
+     /** Swaps the pages of the top tab and the bottom half. */
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+index 8db510e..2b35383 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+@@ -66,6 +66,15 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+     private final HandleView mHandle;
+     private final TextView mTabsButton;
+     private int mLastCount = -1;
++    private boolean mWasPrivate;
++
++    static String tabLabel(int count, boolean incognito) {
++        return (incognito ? "Private  " : "Tabs  ") + (count > 99 ? "99+" : Integer.toString(count));
++    }
++
++    static boolean isVerticalPull(float dx, float dy, int threshold) {
++        return Math.abs(dy) > threshold && Math.abs(dy) >= Math.abs(dx);
++    }
+     private final BrowserControlsManager mControls;
+     private final BrowserControlsStateProviderObserver mControlsObserver =
+             new BrowserControlsStateProviderObserver();
+@@ -126,10 +135,13 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         mTabsButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+         mTabsButton.setTextColor(0xFFF4F4F4);
+         mTabsButton.setOnClickListener(v -> mMenuAction.onResult(R.id.inway_tabs_menu_id));
+-        FrameLayout.LayoutParams tabsParams = new FrameLayout.LayoutParams(
+-                dp(84), dp(44), Gravity.TOP | Gravity.END);
+-        tabsParams.topMargin = -dp(44);
+-        mToolbar.addView(mTabsButton, tabsParams);
++        ViewGroup nav = mToolbar.findViewById(R.id.inway_nav_group);
++        if (nav != null) {
++            mTabsButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
++            mTabsButton.setSingleLine(true);
++            nav.addView(mTabsButton, new LinearLayout.LayoutParams(
++                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
++        }
+ 
+         // inway: while the bar is scrolled away (or hidden on the home page) only a 96x5dp handle
+         // stays at the bottom edge; tapping or pulling it brings the bar back.
+@@ -232,9 +244,11 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         Tab tab = mActivityTabProvider.get();
+         String url = tab == null ? "" : tab.getUrl().getSpec();
+         int count = mTabModelSelector.getCurrentModel().getCount();
+-        if (mLastCount != count) {
++        boolean incognito = tab != null && tab.isIncognito();
++        if (mLastCount != count || incognito != mWasPrivate) {
++            mWasPrivate = incognito;
+             mLastCount = count;
+-            mTabsButton.setText("Tabs  " + count);
++            mTabsButton.setText(tabLabel(count, incognito));
+             mTabsButton.setContentDescription("Show all tabs, " + count + " open");
+         }
+         mTabsButton.setVisibility(mAddressFocused ? View.GONE : View.VISIBLE);
+@@ -351,7 +365,7 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         mActivityTabProvider.asObservable().removeObserver(mTabCallback);
+         mLifecycleDispatcher.unregister(this);
+         mToolbar.removeView(mHandle);
+-        mToolbar.removeView(mTabsButton);
++        if (mTabsButton.getParent() instanceof ViewGroup nav) nav.removeView(mTabsButton);
+         mControls.removeObserver(mControlsObserver);
+         mToolbar.getViewTreeObserver().removeOnPreDrawListener(mHomeLayout);
+         org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.sInwayUrlFocusListener = null;
+@@ -387,7 +401,7 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+ 
+     private void onHandleGesture(float dx, float dy) {
+         int slop = dp(20);
+-        if (Math.abs(dy) > slop && Math.abs(dy) >= Math.abs(dx)) {
++        if (isVerticalPull(dx, dy, slop)) {
+             // Pulling away from the screen edge opens the row, pushing back closes it.
+             boolean open = isBarAtBottom() ? dy < 0 : dy > 0;
+             if (open) {
+@@ -515,8 +529,8 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+                             dismissRow();
+                             if (event.getRawY() - mStartY > dp(20)) {
+                                 hideOnPull();
+-                            } else if (event.getX() > getWidth() - dp(84)) {
+-                                mTabsButton.performClick();
++                            } else if (Math.abs(event.getRawY() - mStartY) < dp(12)) {
++                                mToolbar.invalidate();
+                             }
+                         }
+                         return true;
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+index e8fea36..b862ff2 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -988,7 +988,7 @@ public class ToolbarPhone extends ToolbarLayout
+     private @Nullable Paint mInwayPanelPaint;
+ 
+     private boolean isInwayTiles() {
+-        return !isIncognitoBranded() && ToolbarVariationUtils.isInwayNavBarEnabled(getContext());
++        return ToolbarVariationUtils.isInwayNavBarEnabled(getContext());
+     }
+ 
+     private int inwayDp(float value) {
+@@ -1028,16 +1028,15 @@ public class ToolbarPhone extends ToolbarLayout
+             group.setLayoutParams(glp);
+             group.setBackground(inwayTile());
+             navGroup.setGravity(Gravity.CENTER_VERTICAL);
++            // The native navigation coordinators keep their original child views
++            // for lifecycle callbacks. Only the tab switcher occupies this tile.
+             for (int i = 0; i < navGroup.getChildCount(); i++) {
+                 View child = navGroup.getChildAt(i);
+-                child.setLayoutParams(
+-                        new android.widget.LinearLayout.LayoutParams(inwayDp(44), inwayDp(44)));
+-                child.setPadding(0, 0, 0, 0);
++                if (child instanceof android.widget.TextView) continue;
++                child.setLayoutParams(new android.widget.LinearLayout.LayoutParams(0, 0));
++                child.setVisibility(View.GONE);
++                child.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+             }
+-            View divider = new View(getContext());
+-            divider.setBackgroundColor(0xFF6A6A6A);
+-            navGroup.addView(
+-                    divider, 1, new android.widget.LinearLayout.LayoutParams(inwayDp(1), inwayDp(24)));
+         }
+         View reload = findViewById(R.id.refresh_button);
+         if (reload != null && reload.getTag(R.id.refresh_button) == null) {
