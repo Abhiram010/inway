@@ -1,0 +1,65 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
+index d3d893b..06c96db 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
+@@ -118,10 +118,10 @@ public class ImmersiveBrowsingController
+         }
+     }
+ 
+-    /** Whether full screen browsing is enabled by the user (on by default). */
++    /** Use standard Android system bars unless immersive browsing is explicitly chosen. */
+     @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
+     public static boolean isEnabled() {
+-        return ContextUtils.getAppSharedPreferences().getBoolean(PREF_FULL_SCREEN_BROWSING, true);
++        return ContextUtils.getAppSharedPreferences().getBoolean(PREF_FULL_SCREEN_BROWSING, false);
+     }
+ 
+     /** Stores the user's choice. Takes effect the next time the browser window gains focus. */
+@@ -174,11 +174,14 @@ public class ImmersiveBrowsingController
+             mBarsHiddenByUs = true;
+             setCutoutMode(
+                     window, WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES);
+-        } else if (mBarsHiddenByUs) {
++        } else {
+             controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_DEFAULT);
+             controller.show(WindowInsetsCompat.Type.systemBars());
+-            mBarsHiddenByUs = false;
+-            setCutoutMode(window, WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT);
++            if (mBarsHiddenByUs) {
++                mBarsHiddenByUs = false;
++                setCutoutMode(window, WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT);
++            }
++            decor.requestApplyInsets();
+         }
+         View content = mActivity.findViewById(android.R.id.content);
+         if (content != null) updateSafeTop(content);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+index cd379f5..d1cd67c 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+@@ -242,6 +242,11 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         boolean hidden = mHomeOffset || (hasBar && mControls.getBrowserControlHiddenRatio() > 0.99f);
+         boolean fullscreen = mControls.getFullscreenManager().getPersistentFullscreenMode();
+         int visibility = hidden && !fullscreen ? View.VISIBLE : View.GONE;
++        android.view.WindowInsets insets = mToolbar.getRootWindowInsets();
++        if (insets != null && android.os.Build.VERSION.SDK_INT >= 30) {
++            int bottom = insets.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
++            mHiddenHandle.setTranslationY(-bottom);
++        }
+         if (mHiddenHandle.getVisibility() != visibility) {
+             mHiddenHandle.setVisibility(visibility);
+             if (visibility == View.VISIBLE) dismissRow();
+@@ -276,10 +281,10 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+ 
+         @Override
+         protected void onDraw(Canvas canvas) {
+-            float w = dp(96);
+-            float h = dp(5);
++            float w = dp(72);
++            float h = dp(4);
+             float left = (getWidth() - w) / 2f;
+-            float top = (getHeight() - h) / 2f;
++            float top = getHeight() - dp(9);
+             mRect.set(left, top, left + w, top + h);
+             canvas.drawRoundRect(mRect, dp(3), dp(3), mPaint);
+         }

@@ -1,0 +1,50 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/FullscreenHtmlApiHandlerBase.java b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/FullscreenHtmlApiHandlerBase.java
+index b2b82e9..c0204ea 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/FullscreenHtmlApiHandlerBase.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/FullscreenHtmlApiHandlerBase.java
+@@ -800,7 +800,10 @@ public abstract class FullscreenHtmlApiHandlerBase
+         if (DEBUG_LOGS) logEnterFullscreenOptions(options);
+         WebContents webContents = tab.getWebContents();
+         if (webContents == null) return;
+-        mFullscreenOptions = options;
++        // Inway leaves the Android clock and indicators visible in web fullscreen.
++        // Use the same bar policy for the initial layout and subsequent inset updates.
++        mFullscreenOptions = new FullscreenOptions(
++                /* showNavigationBar= */ false, /* showStatusBar= */ true, options.displayId);
+         final View contentView = tab.getContentView();
+         assert contentView != null;
+         if (isAlreadyInFullscreenOrNavigationHidden(contentView)) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
+index 06c96db..17384e9 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
+@@ -30,8 +30,8 @@ import org.chromium.chrome.browser.lifecycle.WindowFocusChangedObserver;
+ import org.chromium.chrome.browser.tab.Tab;
+ 
+ /**
+- * inway: keeps the browser window in sticky immersive mode (status and navigation bars hidden, a
+- * swipe from the screen edge shows them transiently) while browsing.
++ * inway: keeps the status bar visible and optionally hides the navigation bar. A
++ * swipe from the screen edge reveals navigation while browsing.
+  *
+  * <p>Web content fullscreen (e.g. video) is left entirely to {@link FullscreenHtmlApiHandlerBase};
+  * this class steps aside while it is active and re-hides the system bars after it exits. It is
+@@ -109,7 +109,7 @@ public class ImmersiveBrowsingController
+             // reserve its space even while hidden, so a transient swipe never covers text.
+             int[] pos = new int[2];
+             content.getLocationInWindow(pos);
+-            int reserved = mBarsHiddenByUs ? pos[1] : Math.max(pos[1], insets.getInsets(types).top);
++            int reserved = Math.max(pos[1], insets.getInsets(types).top);
+             top += Math.max(0, safe - reserved - mBaseTop) + gap;
+         }
+         if (content.getPaddingTop() != top) {
+@@ -170,7 +170,8 @@ public class ImmersiveBrowsingController
+         if (shouldHideBars()) {
+             controller.setSystemBarsBehavior(
+                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+-            controller.hide(WindowInsetsCompat.Type.systemBars());
++            controller.show(WindowInsetsCompat.Type.statusBars());
++            controller.hide(WindowInsetsCompat.Type.navigationBars());
+             mBarsHiddenByUs = true;
+             setCutoutMode(
+                     window, WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES);

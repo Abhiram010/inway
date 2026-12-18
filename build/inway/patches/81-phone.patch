@@ -1,0 +1,278 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
+index 476c26b..d3d893b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/fullscreen/ImmersiveBrowsingController.java
+@@ -82,9 +82,42 @@ public class ImmersiveBrowsingController
+                         windowAndroid.getUnownedUserDataHost(), mCutoutSupplier);
+             }
+         }
++        View content = activity.findViewById(android.R.id.content);
++        if (content != null) {
++            mBaseTop = content.getPaddingTop();
++            content.addOnLayoutChangeListener(mLayoutListener);
++        }
+         postApply(0);
+     }
+ 
++    private int mBaseTop;
++    private final View.OnLayoutChangeListener mLayoutListener =
++            (v, l, t, r, b, oldL, oldT, oldR, oldB) -> updateSafeTop(v);
++
++    private void updateSafeTop(View content) {
++        if (mDestroyed) return;
++        android.view.WindowInsets root = content.getRootWindowInsets();
++        if (root == null) return;
++        int top = mBaseTop;
++        if (!mFullscreenManager.getPersistentFullscreenMode()
++                && !mActivity.isInPictureInPictureMode() && !mActivity.isInMultiWindowMode()) {
++            int gap = Math.round(6 * content.getResources().getDisplayMetrics().density);
++            WindowInsetsCompat insets = WindowInsetsCompat.toWindowInsetsCompat(root, content);
++            int types = WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout();
++            int safe = insets.getInsetsIgnoringVisibility(types).top;
++            // Normal browsing already consumes the visible status bar. In immersive mode
++            // reserve its space even while hidden, so a transient swipe never covers text.
++            int[] pos = new int[2];
++            content.getLocationInWindow(pos);
++            int reserved = mBarsHiddenByUs ? pos[1] : Math.max(pos[1], insets.getInsets(types).top);
++            top += Math.max(0, safe - reserved - mBaseTop) + gap;
++        }
++        if (content.getPaddingTop() != top) {
++            content.setPadding(content.getPaddingLeft(), top,
++                    content.getPaddingRight(), content.getPaddingBottom());
++        }
++    }
++
+     /** Whether full screen browsing is enabled by the user (on by default). */
+     @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
+     public static boolean isEnabled() {
+@@ -147,6 +180,8 @@ public class ImmersiveBrowsingController
+             mBarsHiddenByUs = false;
+             setCutoutMode(window, WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT);
+         }
++        View content = mActivity.findViewById(android.R.id.content);
++        if (content != null) updateSafeTop(content);
+     }
+ 
+     private void setCutoutMode(Window window, int mode) {
+@@ -189,6 +224,8 @@ public class ImmersiveBrowsingController
+     @Override
+     public void onDestroy() {
+         mDestroyed = true;
++        View content = mActivity.findViewById(android.R.id.content);
++        if (content != null) content.removeOnLayoutChangeListener(mLayoutListener);
+         mHandler.removeCallbacks(mApplyRunnable);
+         mFullscreenManager.removeObserver(this);
+         mLifecycleDispatcher.unregister(this);
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java
+index 2468ba9..f3bc5b8 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/InwayHomeView.java
+@@ -185,10 +185,13 @@ public class InwayHomeView extends FrameLayout {
+     }
+ 
+     private void addDefaults() {
+-        mShortcuts.add(new Shortcut("Wikipedia", "https://www.wikipedia.org/"));
+-        mShortcuts.add(new Shortcut("GitHub", "https://github.com/"));
+-        mShortcuts.add(new Shortcut("Maps", "https://www.openstreetmap.org/"));
+         mShortcuts.add(new Shortcut("News", "https://news.ycombinator.com/"));
++        mShortcuts.add(new Shortcut("Mail", "https://mail.proton.me/"));
++        mShortcuts.add(new Shortcut("Code", "https://github.com/"));
++        mShortcuts.add(new Shortcut("Maps", "https://www.openstreetmap.org/"));
++        mShortcuts.add(new Shortcut("Music", "https://open.spotify.com/"));
++        mShortcuts.add(new Shortcut("Shop", "https://www.amazon.in/"));
++        mShortcuts.add(new Shortcut("Docs", "https://docs.google.com/"));
+     }
+ 
+     private void save() {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+index d8c0062..5e410ab 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+@@ -923,6 +923,11 @@ public class NewTabPage
+             topMargin = -mBrowserControlsStateProvider.getTopControlsHeight();
+         }
+ 
++        if (mInwayHomeView != null
++                && ChromeFeatureList.sMoveTopToolbarToBottom.isEnabled()
++                && !TabStateBrowserControlsVisibilityDelegate.isInwayHomeBarShown()) {
++            bottomMargin = 0;
++        }
+         if (topMargin != layoutParams.topMargin || bottomMargin != layoutParams.bottomMargin) {
+             layoutParams.topMargin = topMargin;
+             layoutParams.bottomMargin = bottomMargin;
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabStateBrowserControlsVisibilityDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabStateBrowserControlsVisibilityDelegate.java
+index 94b2a9d..5af2007 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabStateBrowserControlsVisibilityDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabStateBrowserControlsVisibilityDelegate.java
+@@ -101,9 +101,14 @@ public class TabStateBrowserControlsVisibilityDelegate extends BrowserControlsVi
+         }
+     }
+ 
++    public static boolean isInwayHomeBarShown() {
++        return sInwayHomeBarShown;
++    }
++
+     private boolean isInwayHome() {
+         return !mTab.isIncognito()
+-                && mTab.getUrl().getSpec().startsWith("chrome-native://newtab")
++                && (mTab.getUrl().getSpec().startsWith("chrome-native://newtab")
++                        || mTab.getUrl().getSpec().startsWith("chrome://newtab"))
+                 && ToolbarVariationUtils.isInwayNavBarEnabled(
+                         ContextUtils.getApplicationContext());
+     }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+index 59f2fe0..64801b6 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+@@ -133,12 +133,14 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+                     new FrameLayout.LayoutParams(
+                             dp(160), dp(44), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+             mControls.addObserver(mControlsObserver);
++            mToolbar.getViewTreeObserver().addOnPreDrawListener(mHomeLayout);
+             updateHiddenHandle();
+         }
+ 
+         // inway: on the home page the bar goes away again once the address field is left.
+         org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.sInwayUrlFocusListener =
+                 focused -> {
++                    mAddressFocused = focused;
+                     if (focused) return;
+                     mToolbar.postDelayed(
+                             () -> {
+@@ -175,10 +177,29 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         }
+     }
+ 
++    private boolean mHomeOffset;
++    private boolean mAddressFocused;
++    private final android.view.ViewTreeObserver.OnPreDrawListener mHomeLayout = this::layoutHome;
++
++    private boolean layoutHome() {
++        Tab tab = mActivityTabProvider.get();
++        String url = tab == null ? "" : tab.getUrl().getSpec();
++        boolean hide = tab != null && !tab.isIncognito()
++                && (url.startsWith("chrome-native://newtab") || url.startsWith("chrome://newtab"))
++                && !mAddressFocused && !TabStateBrowserControlsVisibilityDelegate.isInwayHomeBarShown()
++                && mToolbar.getHeight() > 0 && isBarAtBottom();
++        if (hide != mHomeOffset) {
++            mHomeOffset = hide;
++            mToolbar.setTranslationY(hide ? mToolbar.getHeight() : 0);
++            updateHiddenHandle();
++        }
++        return true;
++    }
++
+     private void updateHiddenHandle() {
+         if (mHiddenHandle == null) return;
+         boolean hasBar = mControls.getTopControlsHeight() + mControls.getBottomControlsHeight() > 0;
+-        boolean hidden = hasBar && mControls.getBrowserControlHiddenRatio() > 0.99f;
++        boolean hidden = mHomeOffset || (hasBar && mControls.getBrowserControlHiddenRatio() > 0.99f);
+         boolean fullscreen = mControls.getFullscreenManager().getPersistentFullscreenMode();
+         int visibility = hidden && !fullscreen ? View.VISIBLE : View.GONE;
+         if (mHiddenHandle.getVisibility() != visibility) {
+@@ -257,6 +278,7 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         mLifecycleDispatcher.unregister(this);
+         mToolbar.removeView(mHandle);
+         mControls.removeObserver(mControlsObserver);
++        mToolbar.getViewTreeObserver().removeOnPreDrawListener(mHomeLayout);
+         org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.sInwayUrlFocusListener = null;
+         if (mHiddenHandle != null && mHiddenHandle.getParent() instanceof ViewGroup parent) {
+             parent.removeView(mHiddenHandle);
+@@ -380,9 +402,41 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+                         R.string.inway_bar_menu,
+                         R.id.show_menu));
+ 
++        View panel = row;
++        if (atBottom) {
++            // Keep the original toolbar as the source for theme, domain, icons and hit targets.
++            LinearLayout stack = new LinearLayout(context);
++            stack.setOrientation(LinearLayout.VERTICAL);
++            stack.setBackground(row.getBackground());
++            row.setBackground(null);
++            row.setPadding(pad, dp(10), pad, pad);
++            View controls = new View(context) {
++                @Override
++                protected void onDraw(Canvas canvas) {
++                    mToolbar.draw(canvas);
++                }
++
++                @Override
++                public boolean onTouchEvent(MotionEvent event) {
++                    if (event.getY() < dp(44) && event.getActionMasked() == MotionEvent.ACTION_DOWN) {
++                        dismissRow();
++                        return true;
++                    }
++                    MotionEvent copy = MotionEvent.obtain(event);
++                    boolean handled = mToolbar.dispatchTouchEvent(copy);
++                    copy.recycle();
++                    if (event.getActionMasked() == MotionEvent.ACTION_UP) dismissRow();
++                    return handled;
++                }
++            };
++            stack.addView(controls, new LinearLayout.LayoutParams(
++                    ViewGroup.LayoutParams.MATCH_PARENT, dp(88)));
++            stack.addView(row);
++            panel = stack;
++        }
+         PopupWindow popup =
+                 new PopupWindow(
+-                        row, mToolbar.getWidth(), ViewGroup.LayoutParams.WRAP_CONTENT, true);
++                        panel, mToolbar.getWidth(), ViewGroup.LayoutParams.WRAP_CONTENT, true);
+         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+         popup.setOutsideTouchable(true);
+         popup.setAnimationStyle(android.R.style.Animation_Dialog);
+@@ -392,13 +446,12 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+                 });
+         mPopup = popup;
+ 
+-        row.measure(
++        panel.measure(
+                 View.MeasureSpec.makeMeasureSpec(mToolbar.getWidth(), View.MeasureSpec.EXACTLY),
+                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+         int[] loc = new int[2];
+         mToolbar.getLocationInWindow(loc);
+-        // Bottom bar: the row ends 34dp below the top of the bar (10dp above the bar's row).
+-        int y = atBottom ? loc[1] + dp(34) - row.getMeasuredHeight() : loc[1] + mToolbar.getHeight();
++        int y = loc[1] + mToolbar.getHeight() - (atBottom ? panel.getMeasuredHeight() : 0);
+         popup.showAtLocation(mToolbar, Gravity.NO_GRAVITY, loc[0], y);
+     }
+ 
+diff --git a/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenu.java b/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenu.java
+index f1bdaa9..e2dc4bc 100644
+--- a/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenu.java
++++ b/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenu.java
+@@ -515,6 +515,10 @@ class AppMenu implements OnKeyListener {
+         // See crbug.com/41342640.
+         assert mAdapter != null;
+         mListView.setAdapter(mInwayAdapter != null ? mInwayAdapter : mAdapter);
++        if (mInwaySheet) {
++            ListView sheet = mListView;
++            sheet.post(() -> sheet.setSelectionFromTop(0, 0));
++        }
+ 
+         anchorView.getLocationOnScreen(mTempLocation);
+         // getLocationOnScreen() may return incorrect location when anchorView is scrolled up and
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+index 8dc35d9..2922770 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -1067,7 +1067,7 @@ public class ToolbarPhone extends ToolbarLayout
+         }
+     }
+ 
+-    /** inway: the address pill is the centred 14sp domain, without a status icon. */
++    /** inway: the address pill is a 14sp domain with access to page information. */
+     private void styleInwayAddress() {
+         View urlBar = findViewById(R.id.url_bar);
+         View status = findViewById(R.id.location_bar_status);
+@@ -1085,8 +1085,8 @@ public class ToolbarPhone extends ToolbarLayout
+                     text.getPaddingEnd(),
+                     text.getPaddingBottom());
+         }
+-        if (status != null && !focused && status.getVisibility() != View.GONE) {
+-            status.setVisibility(View.GONE);
++        if (status != null && !focused && mVisualState != VisualState.NEW_TAB_NORMAL) {
++            status.setVisibility(View.VISIBLE);
+         }
+     }
+ 

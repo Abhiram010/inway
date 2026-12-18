@@ -1,0 +1,237 @@
+diff --git a/chrome/android/java/res/xml/privacy_preferences.xml b/chrome/android/java/res/xml/privacy_preferences.xml
+index c4ce262..e495ad3 100644
+--- a/chrome/android/java/res/xml/privacy_preferences.xml
++++ b/chrome/android/java/res/xml/privacy_preferences.xml
+@@ -160,12 +160,12 @@ found in the LICENSE file.
+         android:key="javascript_optimizer"
+         android:title="@string/website_settings_privacy_and_security_javascript_optimizer_row_label"
+         android:fragment="org.chromium.components.browser_ui.site_settings.SingleCategorySettings" />
+-    <org.chromium.components.browser_ui.settings.SpinnerPreference
++    <Preference
+         android:key="history_expire_days_threshold"
++        android:selectable="false"
+         android:persistent="false"
+-        android:title="@string/history_expire_days_threshold_title"
+-        android:summary="@string/history_expire_days_threshold_summary"
+-        app:singleLine="true" />
++        android:title="Browsing history is off"
++        android:summary="Visited links are not saved. Cookies and site data keep you signed in." />
+     <org.chromium.components.browser_ui.settings.ChromeSwitchPreference
+         android:key="can_make_payment"
+         android:title="@string/can_make_payment_title"
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+index 3642362..8c025ea 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/privacy/settings/PrivacySettings.java
+@@ -68,7 +68,6 @@ import org.chromium.components.browser_ui.settings.ChromeSwitchPreference;
+ import org.chromium.components.browser_ui.settings.SettingsFragment;
+ import org.chromium.components.browser_ui.settings.SettingsNavigation;
+ import org.chromium.components.browser_ui.settings.SettingsUtils;
+-import org.chromium.components.browser_ui.settings.SpinnerPreference;
+ import org.chromium.components.browser_ui.settings.search.SettingsIndexData;
+ import org.chromium.components.browser_ui.site_settings.ContentSettingsResources;
+ import org.chromium.components.browser_ui.site_settings.SingleCategorySettings;
+@@ -108,8 +107,6 @@ import org.chromium.chrome.browser.ui.messages.snackbar.INeedSnackbarManager;
+ import org.chromium.chrome.browser.ui.messages.snackbar.Snackbar;
+ import org.chromium.chrome.browser.lifetime.ApplicationLifetime;
+ 
+-import java.util.ArrayList;
+-import java.util.List;
+ 
+ /** Fragment to keep track of the all the privacy related preferences. */
+ @NullMarked
+@@ -192,7 +189,6 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+     private ChromeSwitchPreference allowCustomTabIntentsPref;
+     private ChromeSwitchPreference openExternalLinksPref;
+ 
+-    private static final String PREF_HISTORY_EXPIRE_DAYS_THRESHOLD = "history_expire_days_threshold";
+ 
+     @Override
+     public void onCreatePreferencesCromite(@Nullable Bundle savedInstanceState, @Nullable String rootKey) {
+@@ -334,40 +330,6 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+         Preference syncAndServicesLink = findPreference(PREF_SYNC_AND_SERVICES_LINK);
+         syncAndServicesLink.setSummary(buildFooterString());
+ 
+-        // set up history expire days threshold preference
+-        List<TimeFrequencySpinnerOption> options = new ArrayList<>();
+-        options.add(new TimeFrequencySpinnerOption(0,
+-                            getActivity().getString(R.string.history_expire_days_no_history)));
+-        options.add(new TimeFrequencySpinnerOption(1));
+-        options.add(new TimeFrequencySpinnerOption(7));
+-        options.add(new TimeFrequencySpinnerOption(15));
+-        options.add(new TimeFrequencySpinnerOption(30));
+-        options.add(new TimeFrequencySpinnerOption(60));
+-        options.add(new TimeFrequencySpinnerOption(90));
+-        options.add(new TimeFrequencySpinnerOption(0xFFFF,
+-                            getActivity().getString(R.string.history_expire_days_keep_forever)));
+-        TimeFrequencySpinnerOption[] spinnerOptions = options.toArray(new TimeFrequencySpinnerOption[0]);
+-
+-        int selectedTimeFrequency = UserPrefs.get(getProfile())
+-                                             .getInteger(Pref.EXPIRE_DAYS_THRESHOLD);
+-        int spinnerOptionIndex = -1;
+-        for (int i = 0; i < spinnerOptions.length; ++i) {
+-            if (spinnerOptions[i].getDays() == selectedTimeFrequency) {
+-                spinnerOptionIndex = i;
+-                break;
+-            }
+-        }
+-
+-        SpinnerPreference spinner = (SpinnerPreference) findPreference(PREF_HISTORY_EXPIRE_DAYS_THRESHOLD);
+-        spinner.setOptions(spinnerOptions, spinnerOptionIndex);
+-        spinner.setSummary(getResources().getString(R.string.history_expire_days_threshold_summary));
+-        spinner.setOnPreferenceChangeListener((preference, newValue) -> {
+-             UserPrefs.get(getProfile())
+-                .setInteger(Pref.EXPIRE_DAYS_THRESHOLD,
+-                    ((TimeFrequencySpinnerOption) newValue).getDays());
+-            return true;
+-        });
+-
+         Preference thirdPartyCookies = findPreference(PREF_THIRD_PARTY_COOKIES);
+         if (thirdPartyCookies != null) {
+             thirdPartyCookies
+@@ -754,29 +716,6 @@ public class PrivacySettings extends ChromeBaseSettingsFragment
+         builder.append(text, new ChromeBulletSpan(context), 0);
+     }
+ 
+-    class TimeFrequencySpinnerOption {
+-        private int mDays;
+-        private String mDescription;
+-
+-        public TimeFrequencySpinnerOption(int days) {
+-            this(days, Integer.toString(days));
+-        }
+-
+-        public TimeFrequencySpinnerOption(int days, String description) {
+-            mDays = days;
+-            mDescription = description;
+-        }
+-
+-        public int getDays() {
+-            return mDays;
+-        }
+-
+-        @Override
+-        public String toString() {
+-            return mDescription;
+-        }
+-    }
+-
+     @Override
+     public void onCreateOptionsMenu(Menu menu, MenuInflater inflater) {
+         menu.clear();
+diff --git a/chrome/browser/profiles/profile_impl.cc b/chrome/browser/profiles/profile_impl.cc
+index 4cdd443..986eb4a 100644
+--- a/chrome/browser/profiles/profile_impl.cc
++++ b/chrome/browser/profiles/profile_impl.cc
+@@ -396,8 +396,8 @@ std::unique_ptr<Profile> Profile::CreateProfile(const base::FilePath& path,
+ // static
+ void ProfileImpl::RegisterProfilePrefs(
+     user_prefs::PrefRegistrySyncable* registry) {
+-  registry->RegisterBooleanPref(prefs::kSavingBrowserHistoryDisabled, false);
+-  registry->RegisterIntegerPref(prefs::kExpireDaysThreshold, 90);
++  registry->RegisterBooleanPref(prefs::kSavingBrowserHistoryDisabled, true);
++  registry->RegisterIntegerPref(prefs::kExpireDaysThreshold, 0);
+   registry->RegisterBooleanPref(prefs::kAllowDeletingBrowserHistory, true);
+   registry->RegisterBooleanPref(policy::policy_prefs::kForceGoogleSafeSearch,
+                                 false);
+@@ -1224,6 +1224,11 @@ void ProfileImpl::OnPrefsLoaded(CreateMode create_mode, bool success) {
+     return;
+   }
+ 
++  // Inway uses Cromite's no-history mode, including profiles from earlier builds.
++  // This leaves cookies, web storage and saved credentials alone.
++  GetPrefs()->SetBoolean(prefs::kSavingBrowserHistoryDisabled, true);
++  GetPrefs()->SetInteger(prefs::kExpireDaysThreshold, 0);
++
+   // Fail fast if the browser is shutting down. We want to avoid launching new
+   // UI, finalising profile creation, etc. which would trigger a crash down the
+   // the line. See crbug.com/40475418
+diff --git a/chrome/browser/tab/web_contents_state.cc b/chrome/browser/tab/web_contents_state.cc
+index 9d99254..a2de530 100644
+--- a/chrome/browser/tab/web_contents_state.cc
++++ b/chrome/browser/tab/web_contents_state.cc
+@@ -189,7 +189,6 @@ ScopedJavaLocalRef<jobject> WebContentsState::GetContentsStateAsByteBuffer(
+   }
+ 
+   content::NavigationController& controller = web_contents->GetController();
+-  const int entry_count = controller.GetEntryCount();
+   // Don't try to persist initial NavigationEntry, as it is not actually
+   // associated with any navigation and will just result in about:blank on
+   // session restore.
+@@ -197,14 +196,10 @@ ScopedJavaLocalRef<jobject> WebContentsState::GetContentsStateAsByteBuffer(
+     return ScopedJavaLocalRef<jobject>();
+   }
+ 
+-  std::vector<content::NavigationEntry*> navigations(entry_count);
+-  for (int i = 0; i < entry_count; ++i) {
+-    navigations[i] = controller.GetEntryAtIndex(i);
+-  }
+-
++  // Keep the open page for tab restoration, never its back/forward stack.
+   return WriteNavigationsAsByteBuffer(
+-      env, web_contents->GetBrowserContext()->IsOffTheRecord(), navigations,
+-      controller.GetLastCommittedEntryIndex());
++      env, web_contents->GetBrowserContext()->IsOffTheRecord(),
++      {controller.GetLastCommittedEntry()}, 0);
+ }
+ 
+ ScopedJavaLocalRef<jobject>
+@@ -309,6 +304,15 @@ WebContentsState::RestoreContentsFromByteBufferImpl(
+       sessions::ContentSerializedNavigationBuilder::ToNavigationEntries(
+           navigations, browser_context);
+ 
++  // Older versions serialized the whole stack. Restore only the active entry.
++  if (current_entry_index < 0 ||
++      static_cast<size_t>(current_entry_index) >= entries.size()) {
++    return nullptr;
++  }
++  auto current = std::move(entries[current_entry_index]);
++  entries.clear();
++  entries.push_back(std::move(current));
++  current_entry_index = 0;
+   WebContents::CreateParams params(browser_context);
+ 
+   params.initially_hidden = initially_hidden;
+diff --git a/components/history/core/browser/history_service.cc b/components/history/core/browser/history_service.cc
+index 106df05..27bf5eb 100644
+--- a/components/history/core/browser/history_service.cc
++++ b/components/history/core/browser/history_service.cc
+@@ -632,6 +632,12 @@ void HistoryService::AddPage(HistoryAddPageArgs add_page_args) {
+   DCHECK(backend_task_runner_) << "History service being called after cleanup";
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
++  // Explicit history clients can still open the service to delete old records.
++  // Do not record visits or notify the visited-link table for those clients.
++  if (active_user_pref_service_ &&
++      active_user_pref_service_->GetBoolean(prefs::kSavingBrowserHistoryDisabled)) {
++    return;
++  }
+   if (!CanAddURL(add_page_args.url)) {
+     return;
+   }
+diff --git a/components/omnibox/browser/shortcuts_backend.cc b/components/omnibox/browser/shortcuts_backend.cc
+index bc8b798..fb18fae 100644
+--- a/components/omnibox/browser/shortcuts_backend.cc
++++ b/components/omnibox/browser/shortcuts_backend.cc
+@@ -319,6 +319,10 @@ void ShortcutsBackend::AddOrUpdateShortcut(const std::u16string& text,
+   match.Validate();
+ #endif  // DCHECK_IS_ON()
+ 
++  if (db_) {
++    return;  // Never learn persistent shortcuts from typed links or searches.
++  }
++
+   // Trim `text` since `ExpandToFullWord()` trims the shortcut text; otherwise,
+   // inputs with trailing whitespace wouldn't match a shortcut even if the user
+   // previously used the input with a trailing whitespace.
+@@ -514,7 +518,9 @@ void ShortcutsBackend::InitInternal() {
+   db_->Init();
+ 
+   ShortcutsDatabase::GuidToShortcutMap shortcuts;
+-  db_->LoadShortcuts(&shortcuts);
++  // Remove learned address shortcuts from older versions. User bookmarks
++  // and home tiles are independent of this database.
++  db_->DeleteAllShortcuts();
+ 
+   temp_shortcuts_map_ = std::make_unique<ShortcutMap>();
+   temp_guid_map_ = std::make_unique<GuidMap>();

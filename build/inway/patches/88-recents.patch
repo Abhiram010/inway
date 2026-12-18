@@ -1,0 +1,100 @@
+diff --git a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridItemTouchHelperCallback.java b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridItemTouchHelperCallback.java
+index 4c6e42a..9f4a134 100644
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridItemTouchHelperCallback.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridItemTouchHelperCallback.java
+@@ -177,8 +177,11 @@ public class TabGridItemTouchHelperCallback extends TabListItemTouchHelperCallba
+     @Override
+     public int getMovementFlags(RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder) {
+         final int dragFlags = isMessageType(viewHolder) ? 0 : mDragFlags;
+-        final int swipeFlags =
+-                isSwipeable(viewHolder) ? ItemTouchHelper.START | ItemTouchHelper.END : 0;
++        boolean recents = recyclerView.getLayoutManager() instanceof
++                androidx.recyclerview.widget.GridLayoutManager grid
++                && grid.getOrientation() == androidx.recyclerview.widget.RecyclerView.HORIZONTAL;
++        final int swipeFlags = !isSwipeable(viewHolder) ? 0
++                : recents ? ItemTouchHelper.UP : ItemTouchHelper.START | ItemTouchHelper.END;
+ 
+         return makeMovementFlags(dragFlags, swipeFlags);
+     }
+@@ -429,7 +432,8 @@ public class TabGridItemTouchHelperCallback extends TabListItemTouchHelperCallba
+             mActionStarted = true;
+         }
+         if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE) {
+-            float alpha = Math.max(0.2f, 1f - 0.8f * Math.abs(dX) / mSwipeToDismissThreshold);
++            float distance = Math.max(Math.abs(dX), Math.abs(dY));
++            float alpha = Math.max(0.2f, 1f - 0.8f * distance / mSwipeToDismissThreshold);
+ 
+             assert viewHolder instanceof SimpleRecyclerViewAdapter.ViewHolder;
+ 
+@@ -453,7 +457,7 @@ public class TabGridItemTouchHelperCallback extends TabListItemTouchHelperCallba
+             if (cardModel == null) return;
+ 
+             cardModel.set(TabListModel.CardProperties.CARD_ALPHA, alpha);
+-            boolean isOverSwipeThreshold = Math.abs(dX) >= mSwipeToDismissThreshold;
++            boolean isOverSwipeThreshold = distance >= mSwipeToDismissThreshold;
+             if (isOverSwipeThreshold && !mIsSwipingToDismiss) {
+                 viewHolder.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+             }
+diff --git a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
+index 29ad2b2..fecb6d4 100644
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
+@@ -517,7 +517,18 @@ public class TabListCoordinator implements PriceWelcomeMessageProvider, DestroyO
+                                 checkAwaitingLayout();
+                             }
+                         };
+-                if (actionOnRelatedTabs && ChromeFeatureList.sMoveTopToolbarToBottom.isEnabled()) {
++                // Keep Chromium's real previews, tab groups, private-tab guard and close/undo.
++                // Only the main phone overview uses the horizontal recents layout.
++                boolean recents = actionOnRelatedTabs
++                        && activity.getResources().getConfiguration().smallestScreenWidthDp < 600
++                        && mTabActionState != TabActionState.SELECTABLE;
++                if (recents) {
++                    gridLayoutManager.setOrientation(androidx.recyclerview.widget.RecyclerView.HORIZONTAL);
++                    gridLayoutManager.setSpanCount(1);
++                    mRecyclerView.setClipToPadding(false);
++                    mRecyclerView.setHorizontalScrollBarEnabled(false);
++                    new androidx.recyclerview.widget.PagerSnapHelper().attachToRecyclerView(mRecyclerView);
++                } else if (actionOnRelatedTabs && ChromeFeatureList.sMoveTopToolbarToBottom.isEnabled()) {
+                     gridLayoutManager =
+                         new GridLayoutManagerDockBottom(activity, GRID_LAYOUT_SPAN_COUNT_COMPACT);
+                     ((GridLayoutManagerDockBottom)gridLayoutManager)
+@@ -821,11 +832,19 @@ public class TabListCoordinator implements PriceWelcomeMessageProvider, DestroyO
+             ViewUtils.requestLayout(mRecyclerView, "TabListCoordinator#updateGridCardLayout");
+         }
+         // Determine grid card width and account for margins on left and right.
+-        final int cardWidthPx =
+-                ((viewWidth - mRecyclerView.getPaddingStart() - mRecyclerView.getPaddingEnd())
+-                        / layoutManager.getSpanCount());
+-        final int cardHeightPx =
+-                TabUtils.deriveGridCardHeight(
++        int available = viewWidth - mRecyclerView.getPaddingStart() - mRecyclerView.getPaddingEnd();
++        boolean recents = layoutManager.getOrientation() == androidx.recyclerview.widget.RecyclerView.HORIZONTAL;
++        int densityUnit = Math.round(mActivity.getResources().getDisplayMetrics().density);
++        final int cardWidthPx = recents
++                ? Math.max(1, Math.min(Math.round(available * 0.80f), 360 * densityUnit))
++                : available / layoutManager.getSpanCount();
++        final int cardHeightPx = recents
++                ? Math.max(1, Math.min(Math.round(cardWidthPx * 1.65f),
++                        mRecyclerView.getHeight() > 0
++                                ? mRecyclerView.getHeight() - mRecyclerView.getPaddingTop()
++                                        - mRecyclerView.getPaddingBottom() - 12 * densityUnit
++                                : Math.round(cardWidthPx * 1.65f)))
++                : TabUtils.deriveGridCardHeight(
+                         cardWidthPx, mActivity, mBrowserControlsStateProvider);
+ 
+         final Size oldDefaultSize = mMediator.getDefaultGridCardSize();
+diff --git a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListMediator.java b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListMediator.java
+index 37103b6..7113473 100644
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListMediator.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListMediator.java
+@@ -1883,7 +1883,8 @@ public class TabListMediator implements TabListNotificationHandler {
+      */
+     boolean updateSpanCount(GridLayoutManager manager, int screenWidthDp) {
+         final int oldSpanCount = manager.getSpanCount();
+-        final int newSpanCount = getSpanCount(screenWidthDp);
++        final int newSpanCount = manager.getOrientation() == androidx.recyclerview.widget.RecyclerView.HORIZONTAL
++                ? 1 : getSpanCount(screenWidthDp);
+         manager.setSpanCount(newSpanCount);
+         manager.setSpanSizeLookup(
+                 new GridLayoutManager.SpanSizeLookup() {
