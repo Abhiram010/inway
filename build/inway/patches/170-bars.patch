@@ -1,0 +1,142 @@
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarVariationUtils.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarVariationUtils.java
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarVariationUtils.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/ToolbarVariationUtils.java
+@@ -67,6 +67,9 @@
+     /** inway: told when the address field gains or loses focus (the bar hides again after). */
+     public static @Nullable Callback<Boolean> sInwayUrlFocusListener;
+ 
++    /** inway: told the vertical distance of a drag that started anywhere on the bar. */
++    public static @Nullable Callback<Float> sInwayPullListener;
++
+     public static boolean isInwayNavBarEnabled(Context context) {
+         return !DeviceFormFactor.isNonMultiDisplayContextOnTablet(context)
+                 && !DeviceInfo.isAutomotive();
+diff --git a/ui/edge_to_edge/android/java/src/org/chromium/ui/edge_to_edge/BaseSystemBarColorHelper.java b/ui/edge_to_edge/android/java/src/org/chromium/ui/edge_to_edge/BaseSystemBarColorHelper.java
+--- a/ui/edge_to_edge/android/java/src/org/chromium/ui/edge_to_edge/BaseSystemBarColorHelper.java
++++ b/ui/edge_to_edge/android/java/src/org/chromium/ui/edge_to_edge/BaseSystemBarColorHelper.java
+@@ -34,7 +34,14 @@
+         setStatusBarColorImpl(color, forceLightIconColor);
+     }
+ 
++    /** inway: the system bars are always black. Set once the inway bar is attached. */
++    public static boolean sInwayBlackBars;
++
+     private void setStatusBarColorImpl(@ColorInt int color, boolean forceLightIconColor) {
++        if (sInwayBlackBars) {
++            color = Color.BLACK;
++            forceLightIconColor = false;
++        }
+         if (color == getStatusBarColor() && mForceLightStatusBarColor == forceLightIconColor) {
+             return;
+         }
+@@ -46,6 +53,7 @@
+ 
+     @Override
+     public void setNavigationBarColor(@ColorInt int color) {
++        if (sInwayBlackBars) color = Color.BLACK;
+         if (color == getNavigationBarColor()) return;
+         mNavBarColor = color;
+         applyNavBarColor();
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -707,10 +707,33 @@
+     protected void onNativeLibraryReady() {
+         super.onNativeLibraryReady();
+         updateVisualsForLocationBarState();
++    }
++
++    private float mInwayDownX;
++    private float mInwayDownY;
++    private boolean mInwayPulling;
++
++    /** inway: a mostly vertical drag anywhere on the bar pulls it, instead of tapping a child. */
++    private boolean inwayInterceptPull(MotionEvent ev) {
++        if (!isInwayTiles() || ToolbarVariationUtils.sInwayPullListener == null) return false;
++        int action = ev.getActionMasked();
++        if (action == MotionEvent.ACTION_DOWN) {
++            mInwayDownX = ev.getX();
++            mInwayDownY = ev.getY();
++            mInwayPulling = false;
++        } else if (action == MotionEvent.ACTION_MOVE && !mInwayPulling) {
++            float dx = ev.getX() - mInwayDownX;
++            float dy = ev.getY() - mInwayDownY;
++            if (Math.abs(dy) > inwayDp(12) && Math.abs(dy) >= Math.abs(dx)) {
++                mInwayPulling = true;
++            }
++        }
++        return mInwayPulling;
+     }
+ 
+     @Override
+     public boolean onInterceptTouchEvent(MotionEvent ev) {
++        if (inwayInterceptPull(ev)) return true;
+         // If the NTP is partially scrolled, prevent all touch events to the child views.  This
+         // is to not allow a secondary touch event to trigger entering the tab switcher, which
+         // can lead to really odd snapshots and transitions to the switcher.
+@@ -725,6 +748,17 @@
+ 
+     @Override
+     public boolean onTouchEvent(MotionEvent ev) {
++        if (mInwayPulling) {
++            int action = ev.getActionMasked();
++            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
++                mInwayPulling = false;
++                if (action == MotionEvent.ACTION_UP
++                        && ToolbarVariationUtils.sInwayPullListener != null) {
++                    ToolbarVariationUtils.sInwayPullListener.onResult(ev.getY() - mInwayDownY);
++                }
++            }
++            return true;
++        }
+         // Forward touch events to the NTP if the toolbar is moved away but the search box hasn't
+         // reached the top of the page yet.
+         if (mNtpSearchBoxTranslation.y < 0
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+@@ -114,6 +114,7 @@
+             Callback<Integer> menuAction,
+             ViewGroup toolbar) {
+         mControls = controls;
++        org.chromium.ui.edge_to_edge.BaseSystemBarColorHelper.sInwayBlackBars = true;
+         mActivity = activity;
+         mLifecycleDispatcher = lifecycleDispatcher;
+         mActivityTabProvider = activityTabProvider;
+@@ -204,6 +205,8 @@
+ 
+         mActivityTabProvider.asObservable().addSyncObserverAndCallIfNonNull(mTabCallback);
+         mLifecycleDispatcher.register(this);
++        org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.sInwayPullListener =
++                dy -> onHandleGesture(0, dy);
+     }
+ 
+     private class BrowserControlsStateProviderObserver
+@@ -400,6 +403,7 @@
+         mControls.removeObserver(mControlsObserver);
+         mToolbar.getViewTreeObserver().removeOnPreDrawListener(mHomeLayout);
+         org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.sInwayUrlFocusListener = null;
++        org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.sInwayPullListener = null;
+         if (mHiddenHandle != null && mHiddenHandle.getParent() instanceof ViewGroup parent) {
+             parent.removeView(mHiddenHandle);
+         }
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tabbed_mode/TabbedAppMenuPropertiesDelegate.java
+@@ -368,12 +368,12 @@
+ 
+         if (shouldShowIconRow()) {
+             List<PropertyModel> iconModels = new ArrayList<>();
+-            if (ChromeFeatureList.sThreeDotMenuBackButton.isEnabled()) {
++            // inway: back, forward and reload are not on the bar; they are menu tiles.
++            boolean inwayBar = ToolbarVariationUtils.isInwayNavBarEnabled(mContext);
++            if (inwayBar || ChromeFeatureList.sThreeDotMenuBackButton.isEnabled()) {
+                 iconModels.add(buildBackwardActionModel(currentTab));
+             }
+-            // inway: forward and reload live in the toolbar when the inway bar is on.
+-            boolean inwayBar = ToolbarVariationUtils.isInwayNavBarEnabled(mContext);
+-            if (!inwayBar) iconModels.add(buildForwardActionModel(currentTab));
++            iconModels.add(buildForwardActionModel(currentTab));
+             iconModels.add(buildBookmarkActionModel(currentTab));
+             iconModels.add(buildDownloadActionModel(currentTab));
+             if (inwayBar || !ChromeFeatureList.sThreeDotMenuBackButton.isEnabled()) {

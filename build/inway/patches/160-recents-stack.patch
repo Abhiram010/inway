@@ -1,0 +1,157 @@
+diff --git a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridItemTouchHelperCallback.java b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridItemTouchHelperCallback.java
+index 6aba32a..81f61eb 100644
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridItemTouchHelperCallback.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridItemTouchHelperCallback.java
+@@ -177,11 +177,8 @@ public class TabGridItemTouchHelperCallback extends TabListItemTouchHelperCallba
+     @Override
+     public int getMovementFlags(RecyclerView recyclerView, RecyclerView.ViewHolder viewHolder) {
+         final int dragFlags = isMessageType(viewHolder) ? 0 : mDragFlags;
+-        boolean recents = recyclerView.getLayoutManager() instanceof
+-                androidx.recyclerview.widget.GridLayoutManager grid
+-                && grid.getOrientation() == androidx.recyclerview.widget.RecyclerView.HORIZONTAL;
+         final int swipeFlags = !isSwipeable(viewHolder) ? 0
+-                : recents ? ItemTouchHelper.UP : ItemTouchHelper.START | ItemTouchHelper.END;
++                : ItemTouchHelper.START | ItemTouchHelper.END;
+ 
+         return makeMovementFlags(dragFlags, swipeFlags);
+     }
+diff --git a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
+index c3edba2..aff58a6 100644
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
+@@ -523,31 +523,33 @@ public class TabListCoordinator implements PriceWelcomeMessageProvider, DestroyO
+                         && activity.getResources().getConfiguration().smallestScreenWidthDp < 600
+                         && mTabActionState != TabActionState.SELECTABLE;
+                 if (recents) {
+-                    gridLayoutManager = new GridLayoutManager(activity, 1, RecyclerView.HORIZONTAL, false) {
+-                        @Override
+-                        protected void calculateExtraLayoutSpace(RecyclerView.State state, int[] extra) {
+-                            // Keep enough neighbors attached for the layered edges.
+-                            extra[0] = getWidth();
+-                            extra[1] = getWidth();
+-                        }
+-
++                    gridLayoutManager = new GridLayoutManager(activity, 1, RecyclerView.VERTICAL, false) {
+                         @Override
+                         public void onLayoutCompleted(RecyclerView.State state) {
+                             super.onLayoutCompleted(state);
+                             checkAwaitingLayout();
+-                            positionInwayCards(mRecyclerView);
+                         }
+                     };
+-                    mRecyclerView.addOnScrollListener(new RecyclerView.OnScrollListener() {
++                    mRecyclerView.setTag("inway_recents");
++                    mRecyclerView.addItemDecoration(new RecyclerView.ItemDecoration() {
+                         @Override
+-                        public void onScrolled(RecyclerView parent, int dx, int dy) {
+-                            positionInwayCards(parent);
++                        public void getItemOffsets(android.graphics.Rect out, View view,
++                                RecyclerView parent, RecyclerView.State state) {
++                            // Stack: each card overlaps the one above, leaving its title row
++                            // and the top of its preview visible.
++                            int pos = parent.getChildAdapterPosition(view);
++                            ViewGroup.LayoutParams lp = view.getLayoutParams();
++                            if (pos > 0 && lp != null && lp.height > 0) {
++                                float d = parent.getResources().getDisplayMetrics().density;
++                                int visible = Math.max(Math.round(lp.height * 0.36f),
++                                        Math.round(150 * d));
++                                out.top = -Math.max(0, lp.height - visible);
++                            }
+                         }
+                     });
+-                    gridLayoutManager.setSpanCount(1);
+                     mRecyclerView.setClipToPadding(false);
+-                    mRecyclerView.setHorizontalScrollBarEnabled(false);
+-                    new androidx.recyclerview.widget.PagerSnapHelper().attachToRecyclerView(mRecyclerView);
++                    mRecyclerView.setClipChildren(false);
++                    mRecyclerView.setVerticalScrollBarEnabled(false);
+                 } else if (actionOnRelatedTabs && ChromeFeatureList.sMoveTopToolbarToBottom.isEnabled()) {
+                     gridLayoutManager =
+                         new GridLayoutManagerDockBottom(activity, GRID_LAYOUT_SPAN_COUNT_COMPACT);
+@@ -839,38 +841,6 @@ public class TabListCoordinator implements PriceWelcomeMessageProvider, DestroyO
+         }
+     }
+ 
+-    // The layout manager and snap helper keep full card widths. Only the displayed
+-    // offsets are compressed, so horizontal paging still advances one tab at a time.
+-    static float inwayStackOffset(float pages) {
+-        float d = Math.abs(pages);
+-        float offset = d <= 0.55f ? d * 0.52f : 0.286f + (d - 0.55f) * 0.105f;
+-        return Math.copySign(offset, pages);
+-    }
+-
+-    static float inwayCardScale(float pages) {
+-        return Math.max(0.82f, 1f - Math.abs(pages) * 0.095f);
+-    }
+-
+-    private static void positionInwayCards(RecyclerView parent) {
+-        float center = parent.getWidth() / 2f;
+-        if (center == 0) return;
+-        for (int i = 0; i < parent.getChildCount(); i++) {
+-            View child = parent.getChildAt(i);
+-            int width = child.getWidth();
+-            if (width == 0) continue;
+-            float dx = child.getLeft() + width / 2f - center;
+-            float pages = dx / width;
+-            float scale = inwayCardScale(pages);
+-            child.setPivotX(width / 2f);
+-            child.setPivotY(child.getHeight() / 2f);
+-            child.setScaleX(scale);
+-            child.setScaleY(scale);
+-            child.setTranslationX(inwayStackOffset(pages) * width - dx);
+-            child.setTranslationZ(Math.max(0f, 3f - Math.abs(pages))
+-                    * parent.getResources().getDisplayMetrics().density * 4f);
+-        }
+-    }
+-
+     private void updateGridCardLayout(int viewWidth) {
+         // Determine and set span count
+         final GridLayoutManager layoutManager =
+@@ -884,25 +854,23 @@ public class TabListCoordinator implements PriceWelcomeMessageProvider, DestroyO
+             ViewUtils.requestLayout(mRecyclerView, "TabListCoordinator#updateGridCardLayout");
+         }
+         // Determine grid card width and account for margins on left and right.
+-        boolean recents = layoutManager.getOrientation() == androidx.recyclerview.widget.RecyclerView.HORIZONTAL;
++        boolean recents = "inway_recents".equals(mRecyclerView.getTag());
++        int densityUnit = Math.round(mActivity.getResources().getDisplayMetrics().density);
+         if (recents && viewWidth > 0) {
+-            int gutter = Math.round(viewWidth * 0.105f);
+-            if (mRecyclerView.getPaddingLeft() != gutter || mRecyclerView.getPaddingRight() != gutter) {
+-                mRecyclerView.setPadding(gutter, mRecyclerView.getPaddingTop(), gutter,
++            int margin = 10 * densityUnit;
++            if (mRecyclerView.getPaddingLeft() != margin || mRecyclerView.getPaddingRight() != margin) {
++                mRecyclerView.setPadding(margin, 8 * densityUnit, margin,
+                         mRecyclerView.getPaddingBottom());
+             }
+         }
+         int available = viewWidth - mRecyclerView.getPaddingStart() - mRecyclerView.getPaddingEnd();
+-        int densityUnit = Math.round(mActivity.getResources().getDisplayMetrics().density);
+-        final int cardWidthPx = recents
+-                ? Math.max(1, Math.min(available, 360 * densityUnit))
++        final int cardWidthPx = recents ? Math.max(1, available)
+                 : available / layoutManager.getSpanCount();
+         final int cardHeightPx = recents
+-                ? Math.max(1, Math.min(Math.round(cardWidthPx * 2.48f),
++                ? Math.max(1, Math.min(Math.round(cardWidthPx * 1.5f),
+                         mRecyclerView.getHeight() > 0
+-                                ? mRecyclerView.getHeight() - mRecyclerView.getPaddingTop()
+-                                        - mRecyclerView.getPaddingBottom() - 12 * densityUnit
+-                                : Math.round(cardWidthPx * 2.12f)))
++                                ? Math.round(mRecyclerView.getHeight() * 0.72f)
++                                : Math.round(cardWidthPx * 1.3f)))
+                 : TabUtils.deriveGridCardHeight(
+                         cardWidthPx, mActivity, mBrowserControlsStateProvider);
+ 
+diff --git a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListMediator.java b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListMediator.java
+index e6ec587..2f2a979 100644
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListMediator.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListMediator.java
+@@ -1883,7 +1883,7 @@ public class TabListMediator implements TabListNotificationHandler {
+      */
+     boolean updateSpanCount(GridLayoutManager manager, int screenWidthDp) {
+         final int oldSpanCount = manager.getSpanCount();
+-        final int newSpanCount = manager.getOrientation() == androidx.recyclerview.widget.RecyclerView.HORIZONTAL
++        final int newSpanCount = oldSpanCount == 1 && manager.getOrientation() == androidx.recyclerview.widget.RecyclerView.VERTICAL
+                 ? 1 : getSpanCount(screenWidthDp);
+         manager.setSpanCount(newSpanCount);
+         manager.setSpanSizeLookup(

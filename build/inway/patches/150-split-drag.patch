@@ -1,0 +1,143 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
+@@ -13,7 +13,9 @@
+ import android.os.Looper;
+ import android.util.TypedValue;
+ import android.view.Gravity;
++import android.view.GestureDetector;
+ import android.view.MotionEvent;
++import android.view.ViewConfiguration;
+ import android.view.View;
+ import android.view.ViewGroup;
+ import android.widget.FrameLayout;
+@@ -94,6 +96,14 @@
+     private @Nullable WebContents mWebContents;
+     private @Nullable ThinWebView mThinWebView;
+     private int mHeight;
++    private int mAvailable;
++    // Share of the available height taken by the bottom pane; kept while the split is open.
++    private float mRatio = 0.5f;
++    private @Nullable GestureDetector mDoubleTap;
++    private boolean mDragging;
++    private boolean mDownInBand;
++    private float mDownRawY;
++    private int mDownHeight;
+     private boolean mShowing;
+ 
+     public SplitViewCoordinator(
+@@ -170,7 +180,9 @@
+ 
+         int topControls = mStacker.getBrowserControls().getTopControlsHeight();
+         int otherBottom = Math.max(0, mStacker.getTotalHeight());
+-        mHeight = Math.max(dp(160), (coordinator.getHeight() - topControls - otherBottom) / 2);
++        mAvailable = coordinator.getHeight() - topControls - otherBottom;
++        mRatio = 0.5f;
++        mHeight = clampHeight(Math.round(mAvailable * mRatio));
+ 
+         WebContents webContents =
+                 WebContentsFactory.createWebContents(
+@@ -285,8 +297,57 @@
+         // handle fall through to the top page.
+         FrameLayout pane =
+                 new FrameLayout(mActivity) {
++                    private boolean inBand(MotionEvent ev) {
++                        return Math.abs(ev.getY() - (overhang + dividerHeight / 2f)) <= dp(22);
++                    }
++
+                     @Override
++                    public boolean onInterceptTouchEvent(MotionEvent ev) {
++                        switch (ev.getActionMasked()) {
++                            case MotionEvent.ACTION_DOWN:
++                                mDownInBand = inBand(ev);
++                                mDownRawY = ev.getRawY();
++                                mDownHeight = mHeight;
++                                mDragging = false;
++                                break;
++                            case MotionEvent.ACTION_MOVE:
++                                if (mDownInBand
++                                        && !mDragging
++                                        && Math.abs(ev.getRawY() - mDownRawY)
++                                                > ViewConfiguration.get(mActivity)
++                                                        .getScaledTouchSlop()) {
++                                    mDragging = true;
++                                    return true;
++                                }
++                                break;
++                            default:
++                                break;
++                        }
++                        return mDragging;
++                    }
++
++                    @Override
++                    public boolean onTouchEvent(MotionEvent ev) {
++                        switch (ev.getActionMasked()) {
++                            case MotionEvent.ACTION_DOWN:
++                                return inBand(ev);
++                            case MotionEvent.ACTION_MOVE:
++                                if (!mDragging) return mDownInBand;
++                                setPaneHeight(mDownHeight - Math.round(ev.getRawY() - mDownRawY));
++                                restartControlsTimeout();
++                                return true;
++                            case MotionEvent.ACTION_UP:
++                            case MotionEvent.ACTION_CANCEL:
++                                mDragging = false;
++                                return true;
++                            default:
++                                return mDownInBand;
++                        }
++                    }
++
++                    @Override
+                     public boolean dispatchTouchEvent(MotionEvent ev) {
++                        if (mDoubleTap != null) mDoubleTap.onTouchEvent(ev);
+                         if (ev.getActionMasked() == MotionEvent.ACTION_DOWN
+                                 && mPill != null
+                                 && mPill.getVisibility() == View.VISIBLE
+@@ -297,6 +358,19 @@
+                     }
+                 };
+ 
++        mDoubleTap =
++                new GestureDetector(
++                        mActivity,
++                        new GestureDetector.SimpleOnGestureListener() {
++                            @Override
++                            public boolean onDoubleTap(MotionEvent e) {
++                                if (Math.abs(e.getY() - (overhang + dividerHeight / 2f)) <= dp(22)) {
++                                    setPaneHeight(Math.round(mAvailable * 0.5f));
++                                }
++                                return false;
++                            }
++                        });
++
+         View divider = new View(mActivity);
+         divider.setBackgroundColor(DIVIDER_COLOR);
+         FrameLayout.LayoutParams dividerLp =
+@@ -379,6 +453,25 @@
+         return button;
+     }
+ 
++    private int clampHeight(int height) {
++        int min = Math.round(mAvailable * 0.2f);
++        int max = Math.round(mAvailable * 0.8f);
++        return Math.max(min, Math.min(max, height));
++    }
++
++    /** Resizes the bottom pane (and so the top page's viewport) to {@code height}. */
++    private void setPaneHeight(int height) {
++        if (mPane == null || mAvailable <= 0) return;
++        int h = clampHeight(height);
++        if (h == mHeight) return;
++        mHeight = h;
++        mRatio = (float) h / mAvailable;
++        ViewGroup.LayoutParams lp = mPane.getLayoutParams();
++        lp.height = h + dp(OVERHANG_DP);
++        mPane.setLayoutParams(lp);
++        mStacker.requestLayerUpdate(false);
++    }
++
+     private void setControlsVisible(boolean visible) {
+         mHandler.removeCallbacks(mHideControls);
+         if (mPill == null || mHandle == null) return;

@@ -1,0 +1,44 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPageCoordinator.java
+@@ -1080,7 +1080,9 @@
+         if (!mHasShownView) {
+             mHasShownView = true;
+             onInitializationProgressChanged();
+-            if (NtpCustomizationPromoManager.canTriggerCustomizationBottomSheet(
++            if (!org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.isInwayNavBarEnabled(
++                            mActivity)
++                    && NtpCustomizationPromoManager.canTriggerCustomizationBottomSheet(
+                     mWindowAndroid, mIsLff, sCount)) {
+                 triggerCustomizationBottomSheet();
+             }
+@@ -1341,6 +1343,8 @@
+ 
+     @Override
+     public void customizeSettings() {
++        // inway: the home page has its own Edit mode; the Chrome customization sheets crash.
++        if (org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.isInwayNavBarEnabled(mActivity)) return;
+         NtpCustomizationCoordinatorFactory.getInstance()
+                 .create(
+                         mActivity,
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -3611,6 +3611,8 @@
+ 
+             @Override
+             public void openNtpThemeCustomizationBottomSheet() {
++        // inway: the home page has its own Edit mode; the Chrome customization sheets crash.
++        if (org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.isInwayNavBarEnabled(ChromeTabbedActivity.this)) return;
+                 NtpCustomizationCoordinator coordinator =
+                         NtpCustomizationCoordinatorFactory.getInstance()
+                                 .create(
+@@ -6014,6 +6016,8 @@
+     }
+ 
+     private void openCustomizeChrome() {
++        // inway: the home page has its own Edit mode; the Chrome customization sheets crash.
++        if (org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.isInwayNavBarEnabled(this)) return;
+         if (NtpCustomizationSidePanel.isEnabled()) {
+             Tab tab = getActivityTab();
+             if (tab != null) {

@@ -1,0 +1,437 @@
+diff --git a/chrome/browser/hub/internal/android/java/src/org/chromium/chrome/browser/hub/HubColors.java b/chrome/browser/hub/internal/android/java/src/org/chromium/chrome/browser/hub/HubColors.java
+index 120948f..e1a7c66 100644
+--- a/chrome/browser/hub/internal/android/java/src/org/chromium/chrome/browser/hub/HubColors.java
++++ b/chrome/browser/hub/internal/android/java/src/org/chromium/chrome/browser/hub/HubColors.java
+@@ -16,13 +16,11 @@ import androidx.core.content.ContextCompat;
+ 
+ import com.google.android.material.color.MaterialColors;
+ 
++import org.chromium.base.ContextUtils;
+ import org.chromium.base.supplier.MonotonicObservableSupplier;
+ import org.chromium.base.supplier.NonNullObservableSupplier;
+ import org.chromium.build.annotations.NullMarked;
+ import org.chromium.build.annotations.Nullable;
+-import org.chromium.chrome.browser.ui.bottombar.BottomBarConfigUtils;
+-import org.chromium.chrome.browser.ui.bottombar.BottomBarUtils;
+-import org.chromium.chrome.browser.ui.theme.BrandedColorScheme;
+ import org.chromium.components.browser_ui.styles.IncognitoColors;
+ import org.chromium.components.browser_ui.styles.SemanticColorUtils;
+ import org.chromium.ui.util.ColorUtils;
+@@ -53,13 +51,26 @@ public final class HubColors {
+     public static @ColorInt int getBackgroundColor(
+             Context context, @HubColorScheme int colorScheme) {
+         return switch (colorScheme) {
+-            case HubColorScheme.DEFAULT -> SemanticColorUtils.getDefaultBgColor(context);
+-            case HubColorScheme.INCOGNITO ->
+-                    ContextCompat.getColor(context, R.color.default_bg_color_dark);
++            case HubColorScheme.DEFAULT -> 0xFF0B0B0B;
++            case HubColorScheme.INCOGNITO -> 0xFF0E0B14;
+             default -> assertFalseAndReturn(Color.TRANSPARENT);
+         };
+     }
+ 
++    /** inway: the user's accent color (Theme color setting), default light grey. */
++    @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
++    static @ColorInt int inwayAccent() {
++        var prefs = ContextUtils.getAppSharedPreferences();
++        if (!prefs.contains("inway_accent_color")) return 0xFFF4F4F4;
++        return prefs.getInt("inway_accent_color", 0) | 0xFF000000;
++    }
++
++    private static @ColorInt int inwayOnAccent(@ColorInt int accent) {
++        double luma = 0.299 * Color.red(accent) + 0.587 * Color.green(accent)
++                + 0.114 * Color.blue(accent);
++        return luma > 140 ? 0xFF0B0B0B : 0xFFF4F4F4;
++    }
++
+     public static @ColorInt int getBackgroundColor(
+             Context context, @HubColorScheme int colorScheme, boolean isXrFullSpaceMode) {
+         if (isXrFullSpaceMode) return Color.TRANSPARENT;
+@@ -69,15 +80,6 @@ public final class HubColors {
+     /** Returns the background color bottom bar should use per the given color scheme. */
+     public static @ColorInt int getHubBottomToolbarColor(
+             Context context, @HubColorScheme int colorScheme) {
+-        if (BottomBarConfigUtils.isBottomBarEnabled(context)
+-                && BottomBarConfigUtils.shouldShowOnGts()) {
+-            @BrandedColorScheme
+-            int brandedColorScheme =
+-                    colorScheme == HubColorScheme.INCOGNITO
+-                            ? BrandedColorScheme.INCOGNITO
+-                            : BrandedColorScheme.APP_DEFAULT;
+-            return BottomBarUtils.getBottomBarBackgroundColor(context, brandedColorScheme);
+-        }
+         return getBackgroundColor(context, colorScheme);
+     }
+ 
+@@ -85,9 +87,8 @@ public final class HubColors {
+     public static @ColorInt int getToolbarActionButtonIconColor(
+             Context context, @HubColorScheme int colorScheme) {
+         return switch (colorScheme) {
+-            case HubColorScheme.DEFAULT -> SemanticColorUtils.getDefaultIconColorOnAccent1(context);
+-            case HubColorScheme.INCOGNITO ->
+-                    ContextCompat.getColor(context, R.color.default_icon_color_on_accent1_dark);
++            case HubColorScheme.DEFAULT, HubColorScheme.INCOGNITO ->
++                    inwayOnAccent(inwayAccent());
+             default -> assertFalseAndReturn(Color.TRANSPARENT);
+         };
+     }
+@@ -96,9 +97,7 @@ public final class HubColors {
+     public static @ColorInt int getIconColor(Context context, @HubColorScheme int colorScheme) {
+         if (isXrFullSpaceMode()) return SemanticColorUtils.getDefaultIconColor(context);
+         return switch (colorScheme) {
+-            case HubColorScheme.DEFAULT -> SemanticColorUtils.getDefaultIconColor(context);
+-            case HubColorScheme.INCOGNITO ->
+-                    ContextCompat.getColor(context, R.color.default_icon_color_light);
++            case HubColorScheme.DEFAULT, HubColorScheme.INCOGNITO -> 0xFFF4F4F4;
+             default -> assertFalseAndReturn(Color.TRANSPARENT);
+         };
+     }
+@@ -107,15 +106,7 @@ public final class HubColors {
+     public static @ColorInt int getSelectedIconColor(
+             Context context, @HubColorScheme int colorScheme, boolean isGtsUpdateEnabled) {
+         return switch (colorScheme) {
+-            case HubColorScheme.DEFAULT ->
+-                    isGtsUpdateEnabled
+-                            ? SemanticColorUtils.getDefaultIconColor(context)
+-                            : SemanticColorUtils.getDefaultIconColorAccent1(context);
+-            case HubColorScheme.INCOGNITO ->
+-                    isGtsUpdateEnabled
+-                            ? ContextCompat.getColor(context, R.color.default_icon_color_light)
+-                            : ContextCompat.getColor(
+-                                    context, R.color.default_control_color_active_dark);
++            case HubColorScheme.DEFAULT, HubColorScheme.INCOGNITO -> 0xFFF4F4F4;
+             default -> assertFalseAndReturn(Color.TRANSPARENT);
+         };
+     }
+@@ -124,9 +115,8 @@ public final class HubColors {
+     public static @ColorInt int geTabItemSelectorColor(
+             Context context, @HubColorScheme int colorScheme) {
+         return switch (colorScheme) {
+-            case HubColorScheme.DEFAULT -> SemanticColorUtils.getColorSurfaceBright(context);
+-            case HubColorScheme.INCOGNITO ->
+-                    ContextCompat.getColor(context, R.color.pane_switcher_selected_tab_incognito);
++            case HubColorScheme.DEFAULT -> 0xFF2C2C2E;
++            case HubColorScheme.INCOGNITO -> 0xFF30264A;
+             default -> assertFalseAndReturn(Color.TRANSPARENT);
+         };
+     }
+@@ -176,9 +166,7 @@ public final class HubColors {
+     public static @ColorInt int getToolbarActionButtonBackgroundColor(
+             Context context, @HubColorScheme int colorScheme) {
+         return switch (colorScheme) {
+-            case HubColorScheme.DEFAULT -> SemanticColorUtils.getFilledButtonBgColor(context);
+-            case HubColorScheme.INCOGNITO ->
+-                    ContextCompat.getColor(context, R.color.filled_button_bg_color_light);
++            case HubColorScheme.DEFAULT, HubColorScheme.INCOGNITO -> inwayAccent();
+             default -> assertFalseAndReturn(Color.TRANSPARENT);
+         };
+     }
+@@ -187,9 +175,8 @@ public final class HubColors {
+     public static @ColorInt int getPaneSwitcherBackgroundColor(
+             Context context, @HubColorScheme int colorScheme) {
+         return switch (colorScheme) {
+-            case HubColorScheme.DEFAULT -> SemanticColorUtils.getColorSurfaceContainer(context);
+-            case HubColorScheme.INCOGNITO ->
+-                    ContextCompat.getColor(context, R.color.pane_switcher_background_incognito);
++            case HubColorScheme.DEFAULT -> 0xFF1C1C1E;
++            case HubColorScheme.INCOGNITO -> 0xFF221B33;
+             default -> assertFalseAndReturn(Color.TRANSPARENT);
+         };
+     }
+diff --git a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridViewBinder.java b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridViewBinder.java
+index 9b3bc13..73831d6 100644
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridViewBinder.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabGridViewBinder.java
+@@ -10,8 +10,18 @@ import static org.chromium.build.NullUtil.assertNonNull;
+ import static org.chromium.chrome.browser.tasks.tab_management.TabListModel.CardProperties.CARD_ALPHA;
+ 
+ import android.content.Context;
++import android.content.res.ColorStateList;
+ import android.content.res.Resources;
++import android.graphics.Color;
++import android.graphics.Matrix;
+ import android.graphics.drawable.Drawable;
++import android.graphics.drawable.GradientDrawable;
++import android.graphics.drawable.LayerDrawable;
++import android.text.TextUtils;
++import android.view.Gravity;
++import androidx.constraintlayout.widget.ConstraintLayout;
++import org.chromium.base.ContextUtils;
++import org.chromium.components.tab_groups.TabGroupColorPickerUtils;
+ import android.util.Size;
+ import android.view.View;
+ import android.view.ViewGroup;
+@@ -87,6 +97,184 @@ public class TabGridViewBinder {
+         } else {
+             assert false : "Unsupported TabActionState provided to bindTab.";
+         }
++        if (isInwayCard(view)) applyInwayStyle(model, (ViewLookupCachingFrameLayout) view);
++    }
++
++    // ---- inway: stacked recents card style (design tokens) ----
++    static final String INWAY_CARD_TAG = "inway_card";
++    private static final int INWAY_BODY = 0xFF1C1C1E;
++    private static final int INWAY_BODY_INCOGNITO = 0xFF221B33;
++    private static final int INWAY_TEXT = 0xFFF4F4F4;
++    private static final int INWAY_SECONDARY = 0xFF98989F;
++    private static final int INWAY_HAIRLINE = 0x1FFFFFFF;
++    private static final String INWAY_HOST_TAG = "inway_host";
++    private static final String INWAY_DOT_TAG = "inway_dot";
++
++    static boolean isInwayCard(View view) {
++        return INWAY_CARD_TAG.equals(view.getTag());
++    }
++
++    @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
++    static @ColorInt int inwayAccent() {
++        var prefs = ContextUtils.getAppSharedPreferences();
++        if (!prefs.contains("inway_accent_color")) return 0xFFF4F4F4;
++        return prefs.getInt("inway_accent_color", 0) | 0xFF000000;
++    }
++
++    /** A stable, muted, dark hue per site so title rows are told apart but stay readable. */
++    static @ColorInt int inwayTitleTint(String seed, boolean incognito) {
++        if (incognito) return Color.HSVToColor(new float[] {270f, 0.28f, 0.22f});
++        String key = seed.startsWith("www.") ? seed.substring(4) : seed;
++        float hue = (key.hashCode() & 0x7FFFFFFF) % 360;
++        return Color.HSVToColor(new float[] {hue, 0.30f, 0.25f});
++    }
++
++    private static int dp(View v, float value) {
++        return Math.round(value * v.getResources().getDisplayMetrics().density);
++    }
++
++    private static void applyInwayStyle(PropertyModel model, ViewLookupCachingFrameLayout view) {
++        final boolean incognito = model.get(TabProperties.IS_INCOGNITO);
++        final boolean selected = model.get(TabProperties.IS_SELECTED);
++        final int headerHeight = dp(view, 56);
++        View cardView = view.fastFindViewById(R.id.card_view);
++        TextView title = view.fastFindViewById(R.id.tab_title);
++        ImageView favicon = view.fastFindViewById(R.id.tab_favicon);
++        ImageView action = view.fastFindViewById(R.id.action_button);
++        TabThumbnailView thumbnail = view.fastFindViewById(R.id.tab_thumbnail);
++        ViewGroup content = view.fastFindViewById(R.id.content_view);
++
++        String host = "";
++        if (model.containsKey(TabProperties.URL_DOMAIN)) {
++            String domain = model.get(TabProperties.URL_DOMAIN);
++            if (domain != null) host = domain;
++        }
++        String seed = host.isEmpty() ? String.valueOf(model.get(TabProperties.TITLE)) : host;
++
++        // Card body: 16dp corners, tinted title row, hairline (or 2dp accent when selected).
++        float radius = dp(view, 16);
++        GradientDrawable body = new GradientDrawable();
++        body.setColor(incognito ? INWAY_BODY_INCOGNITO : INWAY_BODY);
++        body.setCornerRadius(radius);
++        GradientDrawable header = new GradientDrawable();
++        header.setColor(inwayTitleTint(seed, incognito));
++        header.setCornerRadii(new float[] {radius, radius, radius, radius, 0, 0, 0, 0});
++        GradientDrawable border = new GradientDrawable();
++        border.setColor(Color.TRANSPARENT);
++        border.setCornerRadius(radius);
++        border.setStroke(selected ? dp(view, 2) : dp(view, 1), selected ? inwayAccent() : INWAY_HAIRLINE);
++        LayerDrawable card = new LayerDrawable(new Drawable[] {body, header, border});
++        card.setLayerHeight(1, headerHeight);
++        card.setLayerGravity(1, Gravity.TOP | Gravity.FILL_HORIZONTAL);
++        ViewCompat.setBackgroundTintList(cardView, null);
++        cardView.setBackground(card);
++
++        // Title row: 15sp title with the host (12sp) below it.
++        title.setTextColor(INWAY_TEXT);
++        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 15);
++        ConstraintLayout.LayoutParams titleLp = (ConstraintLayout.LayoutParams) title.getLayoutParams();
++        titleLp.height = dp(view, 22);
++        titleLp.topMargin = dp(view, 8);
++        titleLp.setMarginEnd(dp(view, 52));
++        title.setLayoutParams(titleLp);
++
++        @Nullable TextView hostView = view.findViewWithTag(INWAY_HOST_TAG);
++        if (hostView == null) {
++            hostView = new TextView(view.getContext());
++            hostView.setTag(INWAY_HOST_TAG);
++            hostView.setId(View.generateViewId());
++            hostView.setSingleLine(true);
++            hostView.setEllipsize(TextUtils.TruncateAt.END);
++            hostView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
++            hostView.setTextColor(INWAY_SECONDARY);
++            hostView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
++            ConstraintLayout.LayoutParams hostLp =
++                    new ConstraintLayout.LayoutParams(0, dp(view, 18));
++            hostLp.topToBottom = R.id.tab_title;
++            hostLp.startToStart = R.id.tab_title;
++            hostLp.endToEnd = R.id.tab_title;
++            content.addView(hostView, hostLp);
++            ConstraintLayout.LayoutParams thumbLp =
++                    (ConstraintLayout.LayoutParams) thumbnail.getLayoutParams();
++            thumbLp.topToBottom = hostView.getId();
++            thumbLp.topMargin = dp(view, 8);
++            thumbnail.setLayoutParams(thumbLp);
++        }
++        hostView.setText(host);
++
++        // Favicon vertically centred in the row.
++        ConstraintLayout.LayoutParams faviconLp = (ConstraintLayout.LayoutParams) favicon.getLayoutParams();
++        faviconLp.height = headerHeight;
++        favicon.setLayoutParams(faviconLp);
++        favicon.setPadding(dp(view, 14), dp(view, 18), dp(view, 10), dp(view, 18));
++
++        // Close X: 44dp touch target, centred in the 56dp row.
++        ConstraintLayout.LayoutParams actionLp = (ConstraintLayout.LayoutParams) action.getLayoutParams();
++        actionLp.width = dp(view, 44);
++        actionLp.height = dp(view, 44);
++        actionLp.topToTop = R.id.card_view;
++        actionLp.endToEnd = R.id.card_view;
++        actionLp.topMargin = dp(view, 6);
++        actionLp.setMarginEnd(dp(view, 6));
++        actionLp.setMarginStart(0);
++        action.setLayoutParams(actionLp);
++        action.setPadding(dp(view, 10), dp(view, 10), dp(view, 10), dp(view, 10));
++        action.setImageTintList(ColorStateList.valueOf(0xFFD1D1D6));
++
++        // Pinned / grouped dot.
++        boolean pinned = model.containsKey(TabProperties.IS_PINNED) && model.get(TabProperties.IS_PINNED);
++        @Nullable Integer groupColor = model.get(TabProperties.TAB_GROUP_CARD_COLOR);
++        @Nullable View dot = view.findViewWithTag(INWAY_DOT_TAG);
++        if (dot == null) {
++            dot = new View(view.getContext());
++            dot.setTag(INWAY_DOT_TAG);
++            dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
++            ConstraintLayout.LayoutParams dotLp =
++                    new ConstraintLayout.LayoutParams(dp(view, 11), dp(view, 11));
++            dotLp.topToTop = R.id.card_view;
++            dotLp.startToStart = R.id.card_view;
++            dotLp.topMargin = dp(view, 13);
++            dotLp.setMarginStart(dp(view, 29));
++            content.addView(dot, dotLp);
++        }
++        if (pinned || groupColor != null) {
++            int dotColor =
++                    groupColor != null
++                            ? TabGroupColorPickerUtils.getTabGroupColorPickerItemColor(
++                                    view.getContext(), groupColor, incognito)
++                            : inwayAccent();
++            GradientDrawable dotDrawable = new GradientDrawable();
++            dotDrawable.setShape(GradientDrawable.OVAL);
++            dotDrawable.setColor(dotColor);
++            dotDrawable.setStroke(dp(view, 2), incognito ? INWAY_BODY_INCOGNITO : INWAY_BODY);
++            dot.setBackground(dotDrawable);
++            dot.setVisibility(View.VISIBLE);
++        } else {
++            dot.setVisibility(View.GONE);
++        }
++        // Keep the title and favicon drawn above the card body.
++        cardView.setElevation(0f);
++
++        // Placeholder preview: no slab, the card body shows through.
++        if (thumbnail.getBackground() instanceof GradientDrawable placeholder) {
++            placeholder.setColor(incognito ? INWAY_BODY_INCOGNITO : INWAY_BODY);
++        }
++    }
++
++    /** Shows a blank preview's favicon large, in the strip of the card that stays uncovered. */
++    private static void showInwayBigFavicon(
++            TabThumbnailView thumbnail, Drawable favicon, Size thumbnailSize) {
++        float d = thumbnail.getResources().getDisplayMetrics().density;
++        int iw = Math.max(1, favicon.getIntrinsicWidth());
++        int ih = Math.max(1, favicon.getIntrinsicHeight());
++        float scale = (48f * d) / Math.max(iw, ih);
++        Matrix m = new Matrix();
++        m.postScale(scale, scale);
++        m.postTranslate(
++                (thumbnailSize.getWidth() - iw * scale) / 2f,
++                20f * d + (48f * d - ih * scale) / 2f);
++        thumbnail.setScaleType(ImageView.ScaleType.MATRIX);
++        thumbnail.setImageMatrix(m);
+     }
+ 
+     /**
+@@ -414,8 +602,12 @@ public class TabGridViewBinder {
+                         TabFavicon tabFavicon = model.get(TabProperties.FAVICON);
+                         if (tabFavicon != null) {
+                             thumbnail.setScaleType(ImageView.ScaleType.CENTER);
+-                            thumbnail.setImageDrawable(
+-                                    isSelected ? tabFavicon.getSelectedDrawable() : tabFavicon.getDefaultDrawable());
++                            Drawable faviconDrawable =
++                                    isSelected ? tabFavicon.getSelectedDrawable() : tabFavicon.getDefaultDrawable();
++                            thumbnail.setImageDrawable(faviconDrawable);
++                            if (isInwayCard(view) && faviconDrawable != null) {
++                                showInwayBigFavicon(thumbnail, faviconDrawable, thumbnailSize);
++                            }
+                         }
+                     }
+                 };
+diff --git a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
+index aff58a6..c00da03 100644
+--- a/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
++++ b/chrome/android/features/tab_ui/java/src/org/chromium/chrome/browser/tasks/tab_management/TabListCoordinator.java
+@@ -368,6 +368,9 @@ public class TabListCoordinator implements PriceWelcomeMessageProvider, DestroyO
+                                                         parentView,
+                                                         false);
+                         group.setClickable(true);
++                        if (mRecyclerView != null && "inway_recents".equals(mRecyclerView.getTag())) {
++                            group.setTag(TabGridViewBinder.INWAY_CARD_TAG);
++                        }
+                         return group;
+                     },
+                     TabGridViewBinder::bindTab);
+@@ -384,6 +387,9 @@ public class TabListCoordinator implements PriceWelcomeMessageProvider, DestroyO
+                                                         parentView,
+                                                         false);
+                         group.setClickable(true);
++                        if (mRecyclerView != null && "inway_recents".equals(mRecyclerView.getTag())) {
++                            group.setTag(TabGridViewBinder.INWAY_CARD_TAG);
++                        }
+                         return group;
+                     },
+                     TabGridViewBinder::bindTab);
+@@ -424,6 +430,9 @@ public class TabListCoordinator implements PriceWelcomeMessageProvider, DestroyO
+                                                         parentView,
+                                                         false);
+                         group.setClickable(true);
++                        if (mRecyclerView != null && "inway_recents".equals(mRecyclerView.getTag())) {
++                            group.setTag(TabGridViewBinder.INWAY_CARD_TAG);
++                        }
+                         return group;
+                     },
+                     TabListViewBinder::bindTab);
+@@ -547,6 +556,39 @@ public class TabListCoordinator implements PriceWelcomeMessageProvider, DestroyO
+                             }
+                         }
+                     });
++                    mRecyclerView.addItemDecoration(new RecyclerView.ItemDecoration() {
++                        private android.graphics.@Nullable Paint mPaint;
++                        private int mShaderHeight;
++
++                        @Override
++                        public void onDrawOver(android.graphics.Canvas canvas,
++                                RecyclerView parent, RecyclerView.State state) {
++                            // Soft shadow at the top edge so overlapped cards separate.
++                            float d = parent.getResources().getDisplayMetrics().density;
++                            int h = Math.round(16 * d);
++                            android.graphics.Paint paint = mPaint;
++                            if (paint == null || mShaderHeight != h) {
++                                paint = new android.graphics.Paint();
++                                paint.setShader(new android.graphics.LinearGradient(
++                                        0, 0, 0, h, 0x00000000, 0xB3000000,
++                                        android.graphics.Shader.TileMode.CLAMP));
++                                mPaint = paint;
++                                mShaderHeight = h;
++                            }
++                            for (int i = 0; i < parent.getChildCount(); i++) {
++                                View v = parent.getChildAt(i);
++                                if (parent.getChildAdapterPosition(v) <= 0) continue;
++                                float top = v.getTop() + v.getTranslationY() + 8 * d;
++                                float left = v.getLeft() + v.getTranslationX() + 10 * d;
++                                float right = v.getRight() + v.getTranslationX() - 10 * d;
++                                paint.setAlpha(Math.round(255 * v.getAlpha()));
++                                canvas.save();
++                                canvas.translate(left, top - h);
++                                canvas.drawRect(0, 0, right - left, h, paint);
++                                canvas.restore();
++                            }
++                        }
++                    });
+                     mRecyclerView.setClipToPadding(false);
+                     mRecyclerView.setClipChildren(false);
+                     mRecyclerView.setVerticalScrollBarEnabled(false);

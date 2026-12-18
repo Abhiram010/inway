@@ -1,0 +1,23 @@
+diff --git a/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenu.java b/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenu.java
+index e2dc4bc..3b622ff 100644
+--- a/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenu.java
++++ b/chrome/browser/ui/android/appmenu/internal/java/src/org/chromium/chrome/browser/ui/appmenu/AppMenu.java
+@@ -1048,7 +1048,17 @@ class AppMenu implements OnKeyListener {
+             }
+         }
+ 
+-        mMenuItemEnterAnimator.start();
++        // inway: a menu row whose view was replaced can leave an animator with no target, which
++        // crashes in its start listener. Never let that take the app down: show every row instead.
++        try {
++            mMenuItemEnterAnimator.start();
++        } catch (RuntimeException e) {
++            mMenuItemEnterAnimator.cancel();
++            mMenuItemEnterAnimator = null;
++            for (int i = 0; i < list.getChildCount(); i++) {
++                list.getChildAt(i).setAlpha(1f);
++            }
++        }
+     }
+ 
+     private View createAppMenuContentView(Context context, boolean addTopPaddingBeforeFirstRow) {

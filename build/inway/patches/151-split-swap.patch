@@ -1,0 +1,151 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java b/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
+--- a/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/split/SplitViewCoordinator.java
+@@ -23,6 +23,7 @@
+ import android.widget.LinearLayout;
+ 
+ import java.util.Collections;
++import java.util.concurrent.CompletableFuture;
+ import java.util.Map;
+ import java.util.Set;
+ import java.util.WeakHashMap;
+@@ -46,6 +47,10 @@
+ import org.chromium.chrome.browser.layouts.LayoutStateProvider.LayoutStateObserver;
+ import org.chromium.chrome.browser.layouts.LayoutType;
+ import org.chromium.chrome.browser.tab.Tab;
++import org.chromium.chrome.browser.tab.TabLaunchType;
++import org.chromium.chrome.browser.tab.WebContentsState;
++import org.chromium.chrome.browser.tabmodel.TabClosureParams;
++import org.chromium.chrome.browser.tab.TabSelectionType;
+ import org.chromium.chrome.browser.tabmodel.TabModel;
+ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+ import org.chromium.components.embedder_support.view.ContentView;
+@@ -187,27 +192,9 @@
+         WebContents webContents =
+                 WebContentsFactory.createWebContents(
+                         tab.getProfile(), /* initiallyHidden= */ false, false);
+-        // A compositor must have a unique root window. Sharing the tab's window
+-        // triggers a fatal native check when the second compositor attaches.
+-        WindowAndroid paneWindow = new WindowAndroid(mActivity, /* occlusionTrackingAllowed= */ false);
+-        mPaneWindow = paneWindow;
+-        ContentView contentView = ContentView.createContentView(mActivity, webContents);
+-        webContents.setDelegates(
+-                VersionInfo.getProductVersion(),
+-                ViewAndroidDelegate.createBasicDelegate(contentView),
+-                contentView,
+-                paneWindow,
+-                WebContents.createDefaultInternalsHolder());
+-        ThinWebViewConstraints constraints = new ThinWebViewConstraints();
+-        constraints.supportsOpacity = true;
+-        ThinWebView thinWebView =
+-                ThinWebViewFactory.create(mActivity, constraints, paneWindow);
+-        thinWebView.attachWebContents(
+-                webContents, contentView, new ThinWebViewAttachParams.Builder().build());
+-        mWebContents = webContents;
+-        mThinWebView = thinWebView;
++        View webView = attachWeb(webContents);
+ 
+-        FrameLayout pane = buildPane(thinWebView.getView());
++        FrameLayout pane = buildPane(webView);
+         FrameLayout.LayoutParams lp =
+                 new FrameLayout.LayoutParams(
+                         ViewGroup.LayoutParams.MATCH_PARENT,
+@@ -253,20 +240,93 @@
+         mWebContents = null;
+         if (mPaneWindow != null) mPaneWindow.destroy();
+         mPaneWindow = null;
++    }
++
++    /** Attaches {@code webContents} to a new thin web view with its own window. */
++    private View attachWeb(WebContents webContents) {
++        // A compositor must have a unique root window. Sharing the tab's window
++        // triggers a fatal native check when the second compositor attaches.
++        WindowAndroid paneWindow = new WindowAndroid(mActivity, /* occlusionTrackingAllowed= */ false);
++        mPaneWindow = paneWindow;
++        ContentView contentView = ContentView.createContentView(mActivity, webContents);
++        webContents.setDelegates(
++                VersionInfo.getProductVersion(),
++                ViewAndroidDelegate.createBasicDelegate(contentView),
++                contentView,
++                paneWindow,
++                WebContents.createDefaultInternalsHolder());
++        ThinWebViewConstraints constraints = new ThinWebViewConstraints();
++        constraints.supportsOpacity = true;
++        ThinWebView thinWebView = ThinWebViewFactory.create(mActivity, constraints, paneWindow);
++        thinWebView.attachWebContents(
++                webContents, contentView, new ThinWebViewAttachParams.Builder().build());
++        mWebContents = webContents;
++        mThinWebView = thinWebView;
++        return thinWebView.getView();
+     }
+ 
+     /** Swaps the pages of the top tab and the bottom half. */
+     private void swap() {
+         Tab tab = mTabProvider.get();
+         WebContents bottom = mWebContents;
+-        if (tab == null || bottom == null || tab.isNativePage()) return;
+-        GURL topUrl = tab.getUrl();
++        FrameLayout pane = mPane;
++        ThinWebView oldThin = mThinWebView;
++        WindowAndroid oldWindow = mPaneWindow;
++        if (tab == null || bottom == null || pane == null || oldThin == null
++                || mTabModelSelector == null) {
++            return;
++        }
++        TabModel model = mTabModelSelector.getModel(tab.isIncognito());
++        int index = model.indexOf(tab);
++        if (index < 0) return;
+         GURL bottomUrl = bottom.getLastCommittedUrl();
+         if (bottomUrl.isEmpty() || !bottomUrl.isValid()) bottomUrl = bottom.getVisibleUrl();
+-        if (!bottomUrl.isEmpty()) tab.loadUrl(new LoadUrlParams(bottomUrl.getSpec()));
+-        if (!topUrl.isEmpty()) {
+-            bottom.getNavigationController().loadUrl(new LoadUrlParams(topUrl.getSpec()));
++
++        // The top page, history and scroll position included, goes to the bottom pane.
++        WebContents newBottom = null;
++        WebContents topContents = tab.getWebContents();
++        if (!tab.isNativePage() && topContents != null) {
++            WebContentsState state =
++                    WebContentsState.getWebContentsStateFromWebContents(topContents);
++            if (state != null) {
++                newBottom = state.restoreWebContents(tab.getProfile(), false, false);
++                state.destroy();
++            }
+         }
++        if (newBottom == null) {
++            newBottom = WebContentsFactory.createWebContents(tab.getProfile(), false, false);
++            String url = tab.getUrl().getSpec();
++            if (!url.isEmpty()) newBottom.getNavigationController().loadUrl(new LoadUrlParams(url));
++        }
++
++        // Detach the old bottom page (it stays alive) and show the restored top page instead.
++        View oldView = oldThin.getView();
++        pane.removeView(oldView);
++        oldThin.destroy();
++        View newView = attachWeb(newBottom);
++        FrameLayout.LayoutParams webLp =
++                new FrameLayout.LayoutParams(
++                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
++        webLp.topMargin = dp(OVERHANG_DP) + dp(DIVIDER_DP);
++        pane.addView(newView, 1, webLp);
++        newBottom.getNavigationController().loadIfNecessary();
++
++        // The old bottom page becomes a real tab and takes the top tab's place.
++        Tab created =
++                model.getTabCreator()
++                        .createTabWithWebContents(
++                                null,
++                                false,
++                                bottom,
++                                TabLaunchType.FROM_LONGPRESS_BACKGROUND,
++                                bottomUrl,
++                                index + 1,
++                                CompletableFuture.completedFuture(true));
++        if (oldWindow != null) oldWindow.destroy();
++        if (created == null) return;
++        model.setIndex(model.indexOf(created), TabSelectionType.FROM_USER);
++        model.getTabRemover()
++                .forceCloseTabs(TabClosureParams.closeTab(tab).allowUndo(false).build());
+     }
+ 
+     public void destroy() {
