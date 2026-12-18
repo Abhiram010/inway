@@ -1,0 +1,292 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 6779b40..410d32c 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -1691,7 +1691,7 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                     this, getLifecycleDispatcher(), getFullscreenManager());
+ 
+             // inway: pull handle on the bar (second row, swipe for new tab / last tab).
+-            InwayBarHandle.attach(
++            mInwayHandle = InwayBarHandle.attach(
+                     this,
+                     getLifecycleDispatcher(),
+                     getActivityTabProvider(),
+@@ -1755,6 +1755,14 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+         }
+     }
+ 
++    private @Nullable InwayBarHandle mInwayHandle;
++
++    @Override
++    public boolean dispatchTouchEvent(android.view.MotionEvent event) {
++        if (mInwayHandle != null) mInwayHandle.onPageTouch(event.getActionMasked());
++        return super.dispatchTouchEvent(event);
++    }
++
+     @Override
+     public void onResumeWithNative() {
+         // While the super#onResumeWithNative call below also invokes #startUmaSession, we call
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabStateBrowserControlsVisibilityDelegate.java b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabStateBrowserControlsVisibilityDelegate.java
+index 5af2007..9daf641 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/tab/TabStateBrowserControlsVisibilityDelegate.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/tab/TabStateBrowserControlsVisibilityDelegate.java
+@@ -113,6 +113,18 @@ public class TabStateBrowserControlsVisibilityDelegate extends BrowserControlsVi
+                         ContextUtils.getApplicationContext());
+     }
+ 
++    private boolean mInwayIdle;
++
++    // Change only the active tab. Chromium retains all of its safety and accessibility locks.
++    public static void setInwayIdle(Tab tab, boolean idle) {
++        for (TabStateBrowserControlsVisibilityDelegate d : sInwayInstances) {
++            if (d.mTab == tab && d.mInwayIdle != idle) {
++                d.mInwayIdle = idle;
++                d.updateVisibilityConstraints();
++            }
++        }
++    }
++
+     protected final TabImpl mTab;
+     private @Nullable WebContents mWebContents;
+ 
+@@ -213,6 +225,7 @@ public class TabStateBrowserControlsVisibilityDelegate extends BrowserControlsVi
+ 
+                     @Override
+                     public void onPageLoadStarted(Tab tab, GURL url) {
++                        setInwayIdle(tab, false);
+                         if (!ChromeFeatureList.sControlsVisibilityFromNavigations.isEnabled()) {
+                             mHandler.removeMessages(MSG_ID_ENABLE_FULLSCREEN_AFTER_LOAD);
+                             updateWaitingForLoad(!DomDistillerUrlUtils.isDistilledPage(url));
+@@ -241,6 +254,7 @@ public class TabStateBrowserControlsVisibilityDelegate extends BrowserControlsVi
+ 
+                     @Override
+                     public void onHidden(Tab tab, @TabHidingType int type) {
++                        setInwayIdle(tab, false);
+                         cancelEnableFullscreenLoadDelay();
+                     }
+ 
+@@ -366,9 +380,8 @@ public class TabStateBrowserControlsVisibilityDelegate extends BrowserControlsVi
+      */
+     protected @BrowserControlsState int calculateVisibilityConstraints() {
+         if (isInwayHome() && !sInwayHomeBarShown) return BrowserControlsState.HIDDEN;
+-        return enableHidingBrowserControls()
+-                ? BrowserControlsState.BOTH
+-                : BrowserControlsState.SHOWN;
++        if (!enableHidingBrowserControls()) return BrowserControlsState.SHOWN;
++        return mInwayIdle ? BrowserControlsState.HIDDEN : BrowserControlsState.BOTH;
+     }
+ 
+     /** Updates the browser controls visibility constraints based on the current configuration. */
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+index 64801b6..cd379f5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/toolbar/InwayBarHandle.java
+@@ -74,7 +74,7 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+     private int mLastTabId = Tab.INVALID_TAB_ID;
+ 
+     /** Attaches the handle to the toolbar of {@code activity}, if it has one. */
+-    public static void attach(
++    public static @Nullable InwayBarHandle attach(
+             Activity activity,
+             ActivityLifecycleDispatcher lifecycleDispatcher,
+             ActivityTabProvider activityTabProvider,
+@@ -82,8 +82,8 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+             BrowserControlsManager controls,
+             Callback<Integer> menuAction) {
+         View toolbar = activity.findViewById(R.id.toolbar);
+-        if (!(toolbar instanceof FrameLayout)) return;
+-        new InwayBarHandle(
++        if (!(toolbar instanceof FrameLayout)) return null;
++        return new InwayBarHandle(
+                 activity,
+                 lifecycleDispatcher,
+                 activityTabProvider,
+@@ -141,6 +141,7 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         org.chromium.chrome.browser.toolbar.ToolbarVariationUtils.sInwayUrlFocusListener =
+                 focused -> {
+                     mAddressFocused = focused;
++                    scheduleIdle();
+                     if (focused) return;
+                     mToolbar.postDelayed(
+                             () -> {
+@@ -177,6 +178,41 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         }
+     }
+ 
++    private final Runnable mIdleTask = this::hideIdleBar;
++    private boolean mTouching;
++    private boolean mPaused;
++    private String mLastAddress = "";
++
++    public void onPageTouch(int action) {
++        if (action == MotionEvent.ACTION_DOWN) {
++            mTouching = true;
++            mToolbar.removeCallbacks(mIdleTask);
++        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
++            mTouching = false;
++            scheduleIdle();
++        }
++    }
++
++    private void scheduleIdle() {
++        mToolbar.removeCallbacks(mIdleTask);
++        if (!mPaused && !mTouching && !mAddressFocused && mPopup == null) {
++            mToolbar.postDelayed(mIdleTask, 3000);
++        }
++    }
++
++    private void hideIdleBar() {
++        Tab tab = mActivityTabProvider.get();
++        if (tab == null || mPaused || mTouching || mAddressFocused || mPopup != null
++                || !mToolbar.isAttachedToWindow() || !isBarAtBottom()) return;
++        String scheme = tab.getUrl().getScheme();
++        if (!"http".equals(scheme) && !"https".equals(scheme)) return;
++        if (!mActivity.hasWindowFocus()) {
++            scheduleIdle();
++            return;
++        }
++        TabStateBrowserControlsVisibilityDelegate.setInwayIdle(tab, true);
++    }
++
+     private boolean mHomeOffset;
+     private boolean mAddressFocused;
+     private final android.view.ViewTreeObserver.OnPreDrawListener mHomeLayout = this::layoutHome;
+@@ -184,6 +220,10 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+     private boolean layoutHome() {
+         Tab tab = mActivityTabProvider.get();
+         String url = tab == null ? "" : tab.getUrl().getSpec();
++        if (!url.equals(mLastAddress)) {
++            mLastAddress = url;
++            scheduleIdle();
++        }
+         boolean hide = tab != null && !tab.isIncognito()
+                 && (url.startsWith("chrome-native://newtab") || url.startsWith("chrome://newtab"))
+                 && !mAddressFocused && !TabStateBrowserControlsVisibilityDelegate.isInwayHomeBarShown()
+@@ -210,6 +250,9 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+ 
+     /** Brings the bar back, also on the home page where it is hidden by default. */
+     private void showBar() {
++        Tab tab = mActivityTabProvider.get();
++        if (tab != null) TabStateBrowserControlsVisibilityDelegate.setInwayIdle(tab, false);
++        scheduleIdle();
+         TabStateBrowserControlsVisibilityDelegate.setInwayHomeBarShown(true);
+         mControls.getBrowserVisibilityDelegate().showControlsTransient();
+     }
+@@ -258,13 +301,19 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+ 
+     @Override
+     public void onResumeWithNative() {
++        mPaused = false;
++        mTouching = false;
++        scheduleIdle();
+         if (!sOpenSpacesOnResume) return;
+         sOpenSpacesOnResume = false;
+         SpacesDialog.show(mActivity, mTabModelSelector);
+     }
+ 
+     @Override
+-    public void onPauseWithNative() {}
++    public void onPauseWithNative() {
++        mPaused = true;
++        mToolbar.removeCallbacks(mIdleTask);
++    }
+ 
+     @SuppressWarnings("UseSharedPreferencesManagerFromChromeCheck")
+     private static boolean gestureEnabled(String key) {
+@@ -273,6 +322,8 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+ 
+     @Override
+     public void onDestroy() {
++        mPaused = true;
++        mToolbar.removeCallbacks(mIdleTask);
+         dismissRow();
+         mActivityTabProvider.asObservable().removeObserver(mTabCallback);
+         mLifecycleDispatcher.unregister(this);
+@@ -291,6 +342,7 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         if (id == mCurrentTabId) return;
+         mLastTabId = mCurrentTabId;
+         mCurrentTabId = id;
++        scheduleIdle();
+     }
+ 
+     private int dp(float value) {
+@@ -443,6 +495,7 @@ public class InwayBarHandle implements DestroyObserver, PauseResumeWithNativeObs
+         popup.setOnDismissListener(
+                 () -> {
+                     if (mPopup == popup) mPopup = null;
++                    scheduleIdle();
+                 });
+         mPopup = popup;
+ 
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+index 2922770..e8fea36 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/top/ToolbarPhone.java
+@@ -1074,19 +1074,31 @@ public class ToolbarPhone extends ToolbarLayout
+         boolean focused = mLocationBar != null && urlHasFocus();
+         if (urlBar instanceof android.widget.TextView text) {
+             text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+-            text.setGravity(
+-                    focused ? Gravity.CENTER_VERTICAL | Gravity.START : Gravity.CENTER);
+-            text.setTextAlignment(
+-                    focused ? View.TEXT_ALIGNMENT_VIEW_START : View.TEXT_ALIGNMENT_CENTER);
++            text.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
++            text.setTextAlignment(View.TEXT_ALIGNMENT_TEXT_START);
+             // Design: the focused field has 20dp of room before the text.
+             text.setPaddingRelative(
+-                    focused ? inwayDp(20) : 0,
++                    focused ? inwayDp(20) : inwayDp(4),
+                     text.getPaddingTop(),
+                     text.getPaddingEnd(),
+                     text.getPaddingBottom());
+         }
+         if (status != null && !focused && mVisualState != VisualState.NEW_TAB_NORMAL) {
+             status.setVisibility(View.VISIBLE);
++            // The default 56dp status view overflows the 44dp tile. Keep the whole
++            // hit area and center the drawable independently of the URL editor.
++            ViewGroup.LayoutParams params = status.getLayoutParams();
++            if (params != null && params.height != inwayDp(44)) {
++                params.height = inwayDp(44);
++                status.setLayoutParams(params);
++            }
++            status.setTranslationX(inwayDp(3));
++            status.setScaleX(0.86f);
++            status.setScaleY(0.86f);
++        } else if (status != null) {
++            status.setTranslationX(0);
++            status.setScaleX(1);
++            status.setScaleY(1);
+         }
+     }
+ 
+diff --git a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java
+index 569c15e..91aabe9 100644
+--- a/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java
++++ b/components/page_info/android/java/src/org/chromium/components/page_info/PageInfoController.java
+@@ -801,11 +801,25 @@ public class PageInfoController
+ 
+         TextView subtitle = new TextView(mContext);
+         subtitle.setText(
+-                "https".equals(scheme) ? "Connection is secure" : "Connection is not secure");
++                mIsSuspiciousSite || mSecurityLevel == ConnectionSecurityLevel.DANGEROUS
++                        ? "Security warning"
++                        : mSecurityLevel == ConnectionSecurityLevel.SECURE
++                                ? "Connection is secure" : "Connection is not secure");
+         subtitle.setTextColor(0xFF98989F);
+         subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+         subtitle.setPadding(inwayDp(2), 0, 0, inwayDp(10));
+         panel.addView(subtitle);
++        String title = mWebContents.getTitle();
++        if (title != null && !title.trim().isEmpty() && !title.equals(mFullUrl.getHost())) {
++            TextView page = new TextView(mContext);
++            page.setText(title);
++            page.setMaxLines(2);
++            page.setEllipsize(android.text.TextUtils.TruncateAt.END);
++            page.setTextColor(ink);
++            page.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
++            page.setPadding(inwayDp(2), 0, inwayDp(2), inwayDp(10));
++            panel.addView(page);
++        }
+ 
+         LinearLayout group = new LinearLayout(mContext);
+         group.setOrientation(LinearLayout.VERTICAL);
